@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import {
   FastifyAdapter,
@@ -5,6 +6,7 @@ import {
 } from '@nestjs/platform-fastify';
 
 import { AppModule } from './app.module.js';
+import type { EnvironmentVariables } from './config/env.validation.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -12,7 +14,13 @@ async function bootstrap() {
     new FastifyAdapter(),
   );
 
-  await app.listen(process.env.PORT ?? 3001, '0.0.0.0');
+  const config =
+    app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
+
+  await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  console.error('Failed to start the auth service', error);
+  process.exit(1);
+});
