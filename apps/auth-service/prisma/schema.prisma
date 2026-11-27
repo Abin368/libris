@@ -1,0 +1,51 @@
+// Prisma schema for the Auth Service database (auth_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  // Always stored normalized (trimmed + lower-cased). The application must
+  // normalize before writing; the database rejects anything else via the
+  // CHECK constraint added in the init_auth_schema migration.
+  email String @unique
+
+  // Hash only (e.g. argon2id). Never store the plaintext password.
+  passwordHash String @map("password_hash")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshSessions RefreshSession[]
+
+  @@map("users")
+}
+
+model RefreshSession {
+  id     String @id @default(uuid(7)) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  // Hash (e.g. SHA-256 hex) of the opaque refresh token. Never store the token.
+  tokenHash String @unique @map("token_hash")
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Lists/revokes all sessions of a user; expiresAt supports cleanup of expired rows.
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
+}

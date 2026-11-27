@@ -8,6 +8,9 @@ build/
 coverage/
 *.tsbuildinfo
 
+# Generated Prisma Client (recreated by `prisma generate`)
+apps/*/src/generated/
+
 # Turborepo
 .turbo/
 

@@ -14,6 +14,9 @@ async function bootstrap() {
     new FastifyAdapter(),
   );
 
+  // Run Nest's shutdown lifecycle (e.g. PrismaService disconnect) on SIGTERM/SIGINT.
+  app.enableShutdownHooks();
+
   const config =
     app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
 

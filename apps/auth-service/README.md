@@ -31,6 +31,42 @@
 $ pnpm install
 ```
 
+## Database (Prisma ORM 7 + PostgreSQL)
+
+The Auth Service stores its data in the `auth_db` PostgreSQL database through
+[Prisma ORM 7](https://docs.prisma.io) and the `@prisma/adapter-pg` driver adapter.
+
+- Schema: `prisma/schema.prisma` (models `User` and `RefreshSession`, tables `users` and `refresh_sessions`).
+- CLI configuration: `prisma.config.ts`. Migrations: `prisma/migrations/`.
+- Generated client: `src/generated/prisma` (git-ignored, created by `prisma generate`; also runs on `pnpm install`).
+- Runtime: `PrismaModule` / `PrismaService` in `src/prisma/` (one shared client, connected on module init and disconnected on shutdown). Import `PrismaModule` in a feature module and inject `PrismaService`.
+
+### Local connection settings
+
+1. Start PostgreSQL: `docker compose -f infrastructure/docker/docker-compose.yml up -d` (published on `127.0.0.1:${POSTGRES_PORT}`, `5435` locally).
+2. In the root `.env` (copy it from `.env.example`), set `AUTH_DATABASE_URL`, e.g.
+   `postgresql://<user>:<password>@localhost:5435/auth_db?schema=public`.
+   Use the same user and password as `POSTGRES_USER` / `POSTGRES_PASSWORD`, and URL-encode special characters in the password.
+
+NestJS and the Prisma CLI read the same files (`apps/auth-service/.env`, then the root `.env`; real environment variables win), so they always use the same `AUTH_DATABASE_URL`, whatever the working directory.
+
+### Commands
+
+Run from the repository root (or drop `--filter auth-service` inside `apps/auth-service`):
+
+```bash
+pnpm --filter auth-service prisma:generate        # generate the Prisma Client
+pnpm --filter auth-service prisma:validate        # validate the schema
+pnpm --filter auth-service prisma:migrate:dev     # create/apply migrations in development
+pnpm --filter auth-service prisma:migrate:deploy  # apply pending migrations (CI/production)
+```
+
+To create a new migration without applying it, run
+`pnpm --filter auth-service exec prisma migrate dev --create-only --name <name>`.
+Never use `db push` or `migrate reset` against a database whose data you want to keep.
+
+Notes: emails must be stored trimmed and lower-cased (a database CHECK constraint enforces this), and only hashes of passwords and refresh tokens may be stored.
+
 ## Compile and run the project
 
 ```bash
