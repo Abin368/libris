@@ -108,6 +108,11 @@ describe('AuthController', () => {
     expect(cookies.clear).not.toHaveBeenCalled();
   });
 
+  it('me returns only the authenticated user id', () => {
+    expect(controller.me({ id: 'user-1' })).toEqual({ id: 'user-1' });
+    expect(authService.login).not.toHaveBeenCalled();
+  });
+
   it('logout revokes the session and always clears the cookie', async () => {
     cookies.read.mockReturnValue('tok');
     await controller.logout({}, reply);

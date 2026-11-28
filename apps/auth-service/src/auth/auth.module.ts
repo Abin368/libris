@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { AccessTokenGuard } from './access-token.guard.js';
 import { AccessTokenService } from './access-token.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
@@ -27,6 +29,8 @@ import { RefreshTokenService } from './refresh-token.service.js';
     AuthService,
     AuthSettings,
     AccessTokenService,
+    // Global: every route in the app requires a token unless marked @Public().
+    { provide: APP_GUARD, useClass: AccessTokenGuard },
     RefreshTokenService,
     RefreshCookieService,
     PasswordService,

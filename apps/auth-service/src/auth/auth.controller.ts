@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Header,
   HttpCode,
   HttpStatus,
@@ -11,6 +12,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
+import type { AuthenticatedUser } from './authenticated-user.js';
+import { CurrentUser } from './current-user.decorator.js';
+import { Public } from './public.decorator.js';
 import {
   AuthService,
   type AuthSession,
@@ -40,6 +44,7 @@ export class AuthController {
     private readonly refreshCookie: RefreshCookieService,
   ) {}
 
+  @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   register(
@@ -48,6 +53,7 @@ export class AuthController {
     return this.authService.register(dto);
   }
 
+  @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -59,6 +65,7 @@ export class AuthController {
     return this.respondWith(session, reply);
   }
 
+  @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -83,6 +90,7 @@ export class AuthController {
     }
   }
 
+  @Public()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Header('Cache-Control', 'no-store')
@@ -92,6 +100,13 @@ export class AuthController {
   ): Promise<void> {
     await this.authService.logout(this.refreshCookie.read(request));
     this.refreshCookie.clear(reply);
+  }
+
+  /** Protected by the global guard. Returns only what the token proves; no DB lookup. */
+  @Get('me')
+  @Header('Cache-Control', 'no-store')
+  me(@CurrentUser() user: AuthenticatedUser): AuthenticatedUser {
+    return { id: user.id };
   }
 
   private respondWith(
