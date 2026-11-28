@@ -13,6 +13,7 @@ export interface EnvironmentVariables {
   // Service-specific (apps/api-gateway/.env)
   PORT: number;
   AUTH_SERVICE_URL: string;
+  AUTH_SERVICE_TIMEOUT_MS: number;
 }
 
 export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
@@ -26,4 +27,10 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
   AUTH_SERVICE_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })
     .required(),
+  // Upper bound for one proxied call to the auth-service, in milliseconds.
+  AUTH_SERVICE_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(5000),
 });
