@@ -67,6 +67,80 @@ Never use `db push` or `migrate reset` against a database whose data you want to
 
 Notes: emails must be stored trimmed and lower-cased (a database CHECK constraint enforces this), and only hashes of passwords and refresh tokens may be stored.
 
+## API
+
+### `POST /auth/register`
+
+Registers a new user. Login, JWTs and refresh tokens are not implemented yet.
+
+Request body (JSON):
+
+```json
+{
+  "email": "user@example.com",
+  "password": "StrongPassword123!"
+}
+```
+
+| Field      | Rules                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| `email`    | Required, valid email, max 254 characters. Trimmed and lower-cased before validation and storage.       |
+| `password` | Required string, 12 to 128 characters. Used exactly as sent (never trimmed or modified).                |
+| (others)   | Any unexpected property is rejected with `400`.                                                         |
+
+Responses:
+
+| Status | When                                                          |
+| ------ | ------------------------------------------------------------- |
+| `201`  | User created.                                                 |
+| `400`  | Validation failed (message list never echoes submitted values). |
+| `409`  | An account with this (normalized) email already exists.       |
+| `500`  | Unexpected failure; generic body, no internals.               |
+
+`201 Created`:
+
+```json
+{
+  "id": "0192f5a0-7c4e-7b1a-9d3e-2f6a8c1b4e50",
+  "email": "user@example.com",
+  "createdAt": "2026-11-28T10:53:17.330Z"
+}
+```
+
+`409 Conflict`:
+
+```json
+{
+  "statusCode": 409,
+  "error": "Conflict",
+  "message": "An account with this email already exists"
+}
+```
+
+`400 Bad Request`:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": ["password: Too small: expected string to have >=12 characters"]
+}
+```
+
+Example:
+
+```bash
+curl -X POST http://localhost:3001/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"StrongPassword123!"}'
+```
+
+Implementation notes:
+
+- Passwords are hashed with Argon2id (`argon2` package; 19 MiB memory, 2 iterations, 1 lane, random salt). Only the hash is stored (`users.password_hash`); it is never returned or logged.
+- Request validation uses Zod through Nest's `StandardSchemaValidationPipe`, registered globally in `AppModule` (`src/auth/dto/register.dto.ts`).
+- Concurrent registrations of the same email are resolved by the database unique index: the Prisma `P2002` error is mapped to `409`.
+
 ## Compile and run the project
 
 ```bash
