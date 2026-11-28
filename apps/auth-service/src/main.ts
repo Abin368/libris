@@ -6,6 +6,7 @@ import {
 } from '@nestjs/platform-fastify';
 
 import { AppModule } from './app.module.js';
+import { configureApp } from './app.setup.js';
 import type { EnvironmentVariables } from './config/env.validation.js';
 
 async function bootstrap() {
@@ -13,6 +14,8 @@ async function bootstrap() {
     AppModule,
     new FastifyAdapter(),
   );
+
+  await configureApp(app);
 
   // Run Nest's shutdown lifecycle (e.g. PrismaService disconnect) on SIGTERM/SIGINT.
   app.enableShutdownHooks();

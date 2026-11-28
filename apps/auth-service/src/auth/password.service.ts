@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
+
 import { Injectable } from '@nestjs/common';
-import { argon2id, hash } from 'argon2';
+import { argon2id, hash, verify } from 'argon2';
 
 /**
  * Argon2id parameters following the OWASP Password Storage Cheat Sheet
@@ -19,7 +21,34 @@ const ARGON2_OPTIONS = {
  */
 @Injectable()
 export class PasswordService {
+  // Lazily created hash of a random password, used to spend the same time on
+  // unknown accounts as on known ones.
+  private dummyHash?: Promise<string>;
+
   hash(plainPassword: string): Promise<string> {
     return hash(plainPassword, ARGON2_OPTIONS);
+  }
+
+  /**
+   * Verifies `plainPassword` against a stored hash. Pass `null` when the
+   * account does not exist: a full Argon2 verification still runs (against a
+   * dummy hash) so response time does not reveal which emails are registered,
+   * and the result is always `false`. A malformed stored hash is also `false`.
+   */
+  async verify(
+    storedHash: string | null,
+    plainPassword: string,
+  ): Promise<boolean> {
+    if (storedHash === null) {
+      this.dummyHash ??= this.hash(randomBytes(32).toString('hex'));
+      await verify(await this.dummyHash, plainPassword).catch(() => false);
+      return false;
+    }
+
+    try {
+      return await verify(storedHash, plainPassword);
+    } catch {
+      return false;
+    }
   }
 }

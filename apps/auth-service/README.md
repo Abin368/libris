@@ -71,7 +71,7 @@ Notes: emails must be stored trimmed and lower-cased (a database CHECK constrain
 
 ### `POST /auth/register`
 
-Registers a new user. Login, JWTs and refresh tokens are not implemented yet.
+Registers a new user. Registration does not sign the user in; call `POST /auth/login` afterwards.
 
 Request body (JSON):
 
@@ -140,6 +140,107 @@ Implementation notes:
 - Passwords are hashed with Argon2id (`argon2` package; 19 MiB memory, 2 iterations, 1 lane, random salt). Only the hash is stored (`users.password_hash`); it is never returned or logged.
 - Request validation uses Zod through Nest's `StandardSchemaValidationPipe`, registered globally in `AppModule` (`src/auth/dto/register.dto.ts`).
 - Concurrent registrations of the same email are resolved by the database unique index: the Prisma `P2002` error is mapped to `409`.
+
+## Authentication (JWT access tokens + rotating refresh sessions)
+
+| Token         | Format                              | Lifetime (default)                          | Where it lives                                                              |
+| ------------- | ----------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------- |
+| Access token  | Signed JWT (HS256)                  | 15 minutes (`JWT_ACCESS_TTL_SECONDS=900`)   | JSON response body; the client sends it as `Authorization: Bearer <token>`. |
+| Refresh token | Opaque, 256-bit random (base64url)  | 7 days (`REFRESH_TOKEN_TTL_SECONDS=604800`) | `HttpOnly` cookie only. Never in a response body.                           |
+
+Access-token claims are limited to `sub` (user ID), `jti` (unique ID), `iat` and `exp`.
+Only the SHA-256 hash of a refresh token is stored (`refresh_sessions.token_hash`); the raw value exists only in the cookie.
+The existing `User` and `RefreshSession` models are used as they are; no migration is needed.
+
+### Environment variables
+
+Validated at startup; the service refuses to boot when a required one is missing or invalid (messages never echo secret values). See `.env.example`.
+
+| Variable                    | Required | Default  | Description                                                                                                  |
+| --------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `JWT_ACCESS_SECRET`         | yes      | -        | HS256 signing secret, at least 32 characters, random. Placeholder (`change-me...`) values are rejected when `NODE_ENV=production`. |
+| `JWT_ACCESS_TTL_SECONDS`    | no       | `900`    | Access-token lifetime in seconds (1 to 3600).                                                                |
+| `REFRESH_TOKEN_TTL_SECONDS` | no       | `604800` | Refresh-session lifetime in seconds (60 to 90 days).                                                         |
+| `REFRESH_COOKIE_PATH`       | no       | `/auth`  | Path the refresh cookie is restricted to. Change it if a gateway exposes the service under a prefix.         |
+
+Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` and keep it in the git-ignored `.env`, or in your secret manager in production.
+
+### Refresh cookie
+
+Name `refresh_token`, set by login and refresh, cleared by logout and by a rejected refresh:
+
+- `HttpOnly`: not readable from JavaScript.
+- `Secure`: enabled when `NODE_ENV=production` (plain HTTP is allowed in development and tests).
+- `SameSite=Strict`: never sent on cross-site requests, which is the CSRF defence for the cookie-authenticated endpoints.
+- `Path=/auth` (`REFRESH_COOKIE_PATH`): a cookie path is a prefix match, so the browser also sends it to `/auth/login` and `/auth/register`, which ignore it. It is never sent to other routes.
+- `Max-Age` / `Expires` equal the refresh-session lifetime. Clearing uses the same attributes so browsers match and delete it.
+
+### `POST /auth/login`
+
+Body (same email normalization as registration; the password is used exactly as sent):
+
+```json
+{ "email": "user@example.com", "password": "StrongPassword123!" }
+```
+
+| Status | When                                                                                                  |
+| ------ | ----------------------------------------------------------------------------------------------------- |
+| `200`  | Authenticated. Sets the refresh cookie and returns the access token.                                  |
+| `400`  | Malformed body (invalid email, missing/empty/over-long password, unknown property).                  |
+| `401`  | Unknown email or wrong password: one generic body, so the response never reveals which was wrong.     |
+
+```json
+{ "accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 900 }
+```
+
+An unknown email still performs an Argon2 verification (against a dummy hash) so response time does not reveal registered emails.
+
+### `POST /auth/refresh`
+
+No body. Reads the `refresh_token` cookie, then in one database transaction revokes that session and creates a new one (rotation). Returns a new access token and sets a new refresh cookie.
+
+| Status | When                                                                                                                   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `200`  | Rotated. Same body as login; new cookie set.                                                                           |
+| `401`  | Cookie missing, malformed, unknown, expired, revoked or already used. The cookie is cleared. Body: `Invalid or expired refresh token`. |
+
+Rotation is concurrency-safe: revocation is a conditional update (`WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > now()`), so when several requests present the same token exactly one succeeds and the others get `401`. A used token can never be redeemed again.
+
+### `POST /auth/logout`
+
+No body. Revokes the session of the `refresh_token` cookie and clears the cookie. Always returns `204 No Content`, including when the cookie is missing, malformed, unknown or already revoked (idempotent). Only that session is revoked; the user's other sessions stay valid.
+
+### Examples
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:3001/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"StrongPassword123!"}'
+
+curl -i -b cookies.txt -c cookies.txt -X POST http://localhost:3001/auth/refresh
+curl -i -b cookies.txt -c cookies.txt -X POST http://localhost:3001/auth/logout
+```
+
+(Over plain HTTP, `curl` only stores the cookie because `Secure` is off outside production.)
+
+### Code layout (`src/auth/`)
+
+- `auth.controller.ts`: HTTP only (routes, status codes, cookie hand-off, `Cache-Control: no-store`).
+- `auth.service.ts`: login, rotation and logout orchestration against Prisma.
+- `access-token.service.ts`: JWT signing/verification through `@nestjs/jwt` (algorithm pinned to HS256).
+- `refresh-token.service.ts`: random token generation and SHA-256 hashing.
+- `refresh-cookie.service.ts`: the only place that builds, reads and clears the cookie.
+- `auth-settings.ts`: typed view of the validated environment. `password.service.ts`: Argon2id hash/verify.
+- `src/app.setup.ts` registers `@fastify/cookie`; it is shared by `main.ts` and the e2e tests.
+
+### Security notes and limits
+
+- There is no rate limiting or lockout yet; add `@nestjs/throttler` (or gateway limits) on `/auth/login` and `/auth/refresh` before exposing the service publicly.
+- A reused (already rotated) token is rejected, but the user's other sessions are not revoked automatically (token-family revocation is a possible future hardening).
+- Expired and revoked `refresh_sessions` rows are not deleted yet; a cleanup job can use the `expires_at` index.
+- `JWT_ACCESS_SECRET` is a shared symmetric key, so every verifier needs it. Moving to asymmetric keys (RS256/EdDSA) would let other services verify without being able to sign.
+- Access tokens are stateless and cannot be revoked before expiry; the short lifetime bounds exposure after logout.
+- Running behind a TLS-terminating proxy: keep `NODE_ENV=production` so cookies are `Secure`.
 
 ## Compile and run the project
 
