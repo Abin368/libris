@@ -34,6 +34,7 @@ describe('Login, refresh and logout (e2e)', () => {
   let passwordHash: string;
   let accessTtl: number;
   let refreshTtl: number;
+  let cookiePath: string;
 
   // Everything sensitive this suite ever saw; none of it may reach the logs.
   const sensitiveValues = new Set<string>();
@@ -101,13 +102,18 @@ describe('Login, refresh and logout (e2e)', () => {
 
   const insertSession = async (
     userId: string,
-    overrides: { expiresAt?: Date; revokedAt?: Date | null } = {},
+    overrides: {
+      familyId?: string;
+      expiresAt?: Date;
+      revokedAt?: Date | null;
+    } = {},
   ) => {
     const { token, tokenHash } = refreshTokens.generate();
     sensitiveValues.add(token);
     await prisma.refreshSession.create({
       data: {
         userId,
+        familyId: overrides.familyId ?? randomUUID(),
         tokenHash,
         expiresAt: overrides.expiresAt ?? new Date(Date.now() + 3_600_000),
         revokedAt: overrides.revokedAt ?? null,
@@ -145,6 +151,7 @@ describe('Login, refresh and logout (e2e)', () => {
       app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
     accessTtl = config.get('JWT_ACCESS_TTL_SECONDS', { infer: true });
     refreshTtl = config.get('REFRESH_TOKEN_TTL_SECONDS', { infer: true });
+    cookiePath = config.get('REFRESH_COOKIE_PATH', { infer: true });
     passwordHash = await app.get(PasswordService).hash(PASSWORD);
   });
 
@@ -204,7 +211,7 @@ describe('Login, refresh and logout (e2e)', () => {
       const attrs = attributes(setCookie);
       expect(attrs).toContain('HttpOnly');
       expect(attrs).toContain('SameSite=Strict');
-      expect(attrs).toContain('Path=/auth');
+      expect(attrs).toContain(`Path=${cookiePath}`);
       expect(attrs).toContain(`Max-Age=${refreshTtl}`);
       expect(attrs.some((a) => a.startsWith('Expires='))).toBe(true);
       // NODE_ENV is "test" here; Secure is asserted for production in the
@@ -226,11 +233,27 @@ describe('Login, refresh and logout (e2e)', () => {
       const session = await sessionFor(refreshToken);
       expect(session).not.toBeNull();
       expect(session?.userId).toBe(user.id);
+      expect(session?.familyId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       expect(session?.tokenHash).toMatch(/^[0-9a-f]{64}$/);
       expect(session?.revokedAt).toBeNull();
       const lifetime = session!.expiresAt.getTime() - before;
       expect(lifetime).toBeGreaterThan(refreshTtl * 1000 - 5_000);
       expect(lifetime).toBeLessThan(refreshTtl * 1000 + 5_000);
+    });
+
+    it('creates a distinct token family for each independent login session', async () => {
+      const user = await createUser('distinct-families');
+
+      const deviceA = await loginAs(user.email);
+      const deviceB = await loginAs(user.email);
+
+      const sessionA = await sessionFor(deviceA.refreshToken);
+      const sessionB = await sessionFor(deviceB.refreshToken);
+      expect(sessionA?.familyId).toBeDefined();
+      expect(sessionB?.familyId).toBeDefined();
+      expect(sessionA?.familyId).not.toBe(sessionB?.familyId);
     });
 
     it('normalizes the email exactly like registration', async () => {
@@ -332,7 +355,11 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(response.text).not.toContain(newRefreshToken);
       const attrs = attributes(newSetCookie);
       expect(attrs).toEqual(
-        expect.arrayContaining(['HttpOnly', 'SameSite=Strict', 'Path=/auth']),
+        expect.arrayContaining([
+          'HttpOnly',
+          'SameSite=Strict',
+          `Path=${cookiePath}`,
+        ]),
       );
 
       const claims = await accessTokens.verify(response.body.accessToken);
@@ -344,9 +371,10 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(oldSession?.revokedAt).not.toBeNull();
       expect(newSession?.revokedAt).toBeNull();
       expect(newSession?.userId).toBe(user.id);
+      expect(newSession?.familyId).toBe(oldSession?.familyId);
     });
 
-    it('allows the rotated token to be used again, chaining rotations', async () => {
+    it('allows the rotated token to be used again, chaining rotations within the same family', async () => {
       const user = await createUser('chain');
       const first = await loginAs(user.email);
 
@@ -358,18 +386,39 @@ describe('Login, refresh and logout (e2e)', () => {
       const third = await refresh(`${COOKIE_NAME}=${secondToken}`);
 
       expect(third.status).toBe(200);
-      sensitiveValues.add(cookieValue(refreshCookieHeader(third)));
+      const thirdToken = cookieValue(refreshCookieHeader(third));
+      sensitiveValues.add(thirdToken);
+
+      const s1 = await sessionFor(first.refreshToken);
+      const s2 = await sessionFor(secondToken);
+      const s3 = await sessionFor(thirdToken);
+      expect(s2?.familyId).toBe(s1?.familyId);
+      expect(s3?.familyId).toBe(s1?.familyId);
+      expect(s1?.revokedAt).not.toBeNull();
+      expect(s2?.revokedAt).not.toBeNull();
+      expect(s3?.revokedAt).toBeNull();
     });
 
-    it('rejects reuse of an already rotated token and clears the cookie', async () => {
+    it('detects reuse of an already rotated token, revokes its entire family, clears the cookie, and preserves other device sessions', async () => {
       const user = await createUser('reuse');
-      const { refreshToken } = await loginAs(user.email);
-      const rotated = await refresh(`${COOKIE_NAME}=${refreshToken}`).expect(
+      const deviceA = await loginAs(user.email);
+      const deviceB = await loginAs(user.email);
+
+      // Rotate deviceA twice: T1 -> T2 -> T3.
+      const r2 = await refresh(`${COOKIE_NAME}=${deviceA.refreshToken}`).expect(
         200,
       );
-      sensitiveValues.add(cookieValue(refreshCookieHeader(rotated)));
+      const tokenA2 = cookieValue(refreshCookieHeader(r2));
+      sensitiveValues.add(tokenA2);
+      sensitiveValues.add(r2.body.accessToken);
 
-      const reuse = await refresh(`${COOKIE_NAME}=${refreshToken}`);
+      const r3 = await refresh(`${COOKIE_NAME}=${tokenA2}`).expect(200);
+      const tokenA3 = cookieValue(refreshCookieHeader(r3));
+      sensitiveValues.add(tokenA3);
+      sensitiveValues.add(r3.body.accessToken);
+
+      // Replay the oldest revoked ancestor T1.
+      const reuse = await refresh(`${COOKIE_NAME}=${deviceA.refreshToken}`);
 
       expect(reuse.status).toBe(401);
       expect(reuse.body).toEqual({
@@ -380,17 +429,56 @@ describe('Login, refresh and logout (e2e)', () => {
       const cleared = refreshCookieHeader(reuse);
       expect(cookieValue(cleared)).toBe('');
       expect(attributes(cleared)).toEqual(
-        expect.arrayContaining(['Path=/auth', 'HttpOnly', 'SameSite=Strict']),
+        expect.arrayContaining([
+          `Path=${cookiePath}`,
+          'HttpOnly',
+          'SameSite=Strict',
+        ]),
       );
+
+      // Latest descendant T3 in deviceA's family is now revoked and unusable.
+      expect((await sessionFor(tokenA3))?.revokedAt).not.toBeNull();
+      const attemptWithA3 = await refresh(`${COOKIE_NAME}=${tokenA3}`);
+      expect(attemptWithA3.status).toBe(401);
+
+      // Unrelated login session (deviceB) remains active and can still rotate.
+      expect((await sessionFor(deviceB.refreshToken))?.revokedAt).toBeNull();
+      const bRotated = await refresh(
+        `${COOKIE_NAME}=${deviceB.refreshToken}`,
+      ).expect(200);
+      sensitiveValues.add(cookieValue(refreshCookieHeader(bRotated)));
+      sensitiveValues.add(bRotated.body.accessToken);
     });
 
-    it('lets exactly one of several concurrent refreshes with the same token succeed', async () => {
+    it('revokes the active descendant even when the reused predecessor has also passed its own expiresAt', async () => {
+      const user = await createUser('reuse-expired-ancestor');
+      const familyId = randomUUID();
+      const stalePredecessor = await insertSession(user.id, {
+        familyId,
+        revokedAt: new Date(Date.now() - 120_000),
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+      const activeDescendant = await insertSession(user.id, {
+        familyId,
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+
+      const response = await refresh(`${COOKIE_NAME}=${stalePredecessor}`);
+
+      expect(response.status).toBe(401);
+      expect((await sessionFor(activeDescendant))?.revokedAt).not.toBeNull();
+    });
+
+    it('cannot create multiple successors under concurrent refreshes and leaves unrelated families intact', async () => {
       const user = await createUser('concurrent');
-      const { refreshToken } = await loginAs(user.email);
+      const deviceA = await loginAs(user.email);
+      const deviceB = await loginAs(user.email);
+      const familyA = (await sessionFor(deviceA.refreshToken))!.familyId;
 
       const responses = await Promise.all(
         Array.from({ length: 6 }, () =>
-          refresh(`${COOKIE_NAME}=${refreshToken}`),
+          refresh(`${COOKIE_NAME}=${deviceA.refreshToken}`),
         ),
       );
 
@@ -398,20 +486,59 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(statuses).toEqual([200, 401, 401, 401, 401, 401]);
       for (const response of responses.filter((r) => r.status === 200)) {
         sensitiveValues.add(cookieValue(refreshCookieHeader(response)));
+        sensitiveValues.add(response.body.accessToken);
       }
-      // Original session plus exactly one successor.
+      // Original session plus at most one created successor in familyA.
       expect(
-        await prisma.refreshSession.count({ where: { userId: user.id } }),
+        await prisma.refreshSession.count({ where: { familyId: familyA } }),
       ).toBe(2);
+      // The 5 concurrent replays of the now-revoked token trigger reuse
+      // revocation on familyA, leaving zero active sessions in familyA.
       expect(
         await prisma.refreshSession.count({
-          where: { userId: user.id, revokedAt: null },
+          where: { familyId: familyA, revokedAt: null },
         }),
-      ).toBe(1);
+      ).toBe(0);
+      // Unrelated family on deviceB is completely unaffected.
+      expect((await sessionFor(deviceB.refreshToken))?.revokedAt).toBeNull();
     });
 
-    it('rejects an expired session and does not rotate it', async () => {
+    it('leaves zero active sessions in a family when reuse of T1 races concurrently with rotation of T2', async () => {
+      const user = await createUser('race-reuse-vs-rotate');
+      const { refreshToken: token1 } = await loginAs(user.email);
+      const familyId = (await sessionFor(token1))!.familyId;
+
+      const firstRotation = await refresh(`${COOKIE_NAME}=${token1}`).expect(
+        200,
+      );
+      const token2 = cookieValue(refreshCookieHeader(firstRotation));
+      sensitiveValues.add(token2);
+      sensitiveValues.add(firstRotation.body.accessToken);
+
+      const [legitRotate, attackerReuse] = await Promise.all([
+        refresh(`${COOKIE_NAME}=${token2}`),
+        refresh(`${COOKIE_NAME}=${token1}`),
+      ]);
+
+      for (const res of [legitRotate, attackerReuse]) {
+        if (res.status === 200) {
+          sensitiveValues.add(cookieValue(refreshCookieHeader(res)));
+          sensitiveValues.add(res.body.accessToken);
+        }
+      }
+      expect(attackerReuse.status).toBe(401);
+      // Whether T2 rotated before or after T1's reuse check ran, per-family
+      // FOR UPDATE serialization ensures no active session survives in familyId.
+      expect(
+        await prisma.refreshSession.count({
+          where: { familyId, revokedAt: null },
+        }),
+      ).toBe(0);
+    });
+
+    it('rejects an expired session without rotating it or affecting other families', async () => {
       const user = await createUser('expired');
+      const otherDevice = await loginAs(user.email);
       const token = await insertSession(user.id, {
         expiresAt: new Date(Date.now() - 1_000),
       });
@@ -421,8 +548,11 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(response.status).toBe(401);
       expect((await sessionFor(token))?.revokedAt).toBeNull();
       expect(
+        (await sessionFor(otherDevice.refreshToken))?.revokedAt,
+      ).toBeNull();
+      expect(
         await prisma.refreshSession.count({ where: { userId: user.id } }),
-      ).toBe(1);
+      ).toBe(2);
     });
 
     it('rejects a revoked session', async () => {
@@ -487,7 +617,11 @@ describe('Login, refresh and logout (e2e)', () => {
       const attrs = attributes(cleared);
       // Same attributes as when it was set, so the browser matches the cookie.
       expect(attrs).toEqual(
-        expect.arrayContaining(['Path=/auth', 'HttpOnly', 'SameSite=Strict']),
+        expect.arrayContaining([
+          `Path=${cookiePath}`,
+          'HttpOnly',
+          'SameSite=Strict',
+        ]),
       );
       expect(
         attrs.some(
@@ -499,17 +633,32 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(afterLogout.status).toBe(401);
     });
 
-    it('revokes only the presented session, not the user’s other sessions', async () => {
+    it('revokes only the presented family’s active session (including after rotation), leaving other families active', async () => {
       const user = await createUser('multi-device');
       const deviceA = await loginAs(user.email);
       const deviceB = await loginAs(user.email);
+      const familyA = (await sessionFor(deviceA.refreshToken))!.familyId;
 
-      await logout(`${COOKIE_NAME}=${deviceA.refreshToken}`).expect(204);
+      const rotatedA = await refresh(
+        `${COOKIE_NAME}=${deviceA.refreshToken}`,
+      ).expect(200);
+      const tokenA2 = cookieValue(refreshCookieHeader(rotatedA));
+      sensitiveValues.add(tokenA2);
+      sensitiveValues.add(rotatedA.body.accessToken);
+
+      await logout(`${COOKIE_NAME}=${tokenA2}`).expect(204);
 
       expect(
-        (await sessionFor(deviceA.refreshToken))?.revokedAt,
-      ).not.toBeNull();
+        await prisma.refreshSession.count({
+          where: { familyId: familyA, revokedAt: null },
+        }),
+      ).toBe(0);
       expect((await sessionFor(deviceB.refreshToken))?.revokedAt).toBeNull();
+      const bRefresh = await refresh(
+        `${COOKIE_NAME}=${deviceB.refreshToken}`,
+      ).expect(200);
+      sensitiveValues.add(cookieValue(refreshCookieHeader(bRefresh)));
+      sensitiveValues.add(bRefresh.body.accessToken);
     });
 
     it.each([

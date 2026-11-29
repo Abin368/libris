@@ -115,9 +115,15 @@ export class AuthService {
     }
 
     const refresh = this.refreshTokens.generate();
+    const familyId = this.refreshTokens.generateFamilyId();
     const expiresAt = this.newRefreshExpiry();
     await this.prisma.refreshSession.create({
-      data: { userId: user.id, tokenHash: refresh.tokenHash, expiresAt },
+      data: {
+        userId: user.id,
+        familyId,
+        tokenHash: refresh.tokenHash,
+        expiresAt,
+      },
       select: { id: true },
     });
 
@@ -125,11 +131,12 @@ export class AuthService {
   }
 
   /**
-   * Rotates a refresh token: the presented session is revoked and a new one
-   * is created in a single transaction. The conditional `updateMany` is the
-   * atomic gate: of any number of concurrent requests with the same token,
-   * exactly one matches `revokedAt IS NULL` and the rest are rejected, so a
-   * used token can never be redeemed twice.
+   * Rotates a refresh token within its login family, or revokes the entire
+   * family if a previously revoked token is presented again (reuse detection).
+   *
+   * Locking all rows of `familyId` in deterministic primary-key order
+   * serializes concurrent rotations and reuse checks on the same family
+   * without blocking other devices/sessions or risking deadlocks.
    */
   async refresh(presentedToken: string): Promise<AuthSession> {
     if (!this.refreshTokens.isWellFormed(presentedToken)) {
@@ -141,38 +148,75 @@ export class AuthService {
     const expiresAt = this.newRefreshExpiry();
     const now = new Date();
 
-    const userId = await this.prisma.$transaction(async (tx) => {
-      const revoked = await tx.refreshSession.updateMany({
-        where: {
-          tokenHash: presentedHash,
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        data: { revokedAt: now },
-      });
-      if (revoked.count !== 1) {
-        return null;
-      }
+    type RefreshOutcome =
+      | { readonly kind: 'rotated'; readonly userId: string }
+      | { readonly kind: 'reused'; readonly familyId: string }
+      | { readonly kind: 'invalid' };
 
-      const previous = await tx.refreshSession.findUniqueOrThrow({
-        where: { tokenHash: presentedHash },
-        select: { userId: true },
-      });
-      await tx.refreshSession.create({
-        data: {
-          userId: previous.userId,
-          tokenHash: next.tokenHash,
-          expiresAt,
-        },
-        select: { id: true },
-      });
-      return previous.userId;
-    });
+    const outcome = await this.prisma.$transaction(
+      async (tx): Promise<RefreshOutcome> => {
+        const target = await tx.refreshSession.findUnique({
+          where: { tokenHash: presentedHash },
+          select: { id: true, userId: true, familyId: true },
+        });
+        if (target === null) {
+          return { kind: 'invalid' };
+        }
 
-    if (userId === null) {
+        await tx.$queryRaw`
+          SELECT 1 FROM "refresh_sessions"
+          WHERE "family_id" = ${target.familyId}::uuid
+          ORDER BY "id" ASC
+          FOR UPDATE
+        `;
+
+        const current = await tx.refreshSession.findUniqueOrThrow({
+          where: { id: target.id },
+          select: { revokedAt: true, expiresAt: true },
+        });
+
+        if (current.revokedAt !== null) {
+          // Reuse of a revoked token: revoke every active session in this family.
+          // Return normally (do not throw inside `$transaction`) so Prisma
+          // commits the revocation before the 401 is raised to the caller.
+          await tx.refreshSession.updateMany({
+            where: { familyId: target.familyId, revokedAt: null },
+            data: { revokedAt: now },
+          });
+          return { kind: 'reused', familyId: target.familyId };
+        }
+
+        if (current.expiresAt <= now) {
+          return { kind: 'invalid' };
+        }
+
+        await tx.refreshSession.update({
+          where: { id: target.id },
+          data: { revokedAt: now },
+          select: { id: true },
+        });
+        await tx.refreshSession.create({
+          data: {
+            userId: target.userId,
+            familyId: target.familyId,
+            tokenHash: next.tokenHash,
+            expiresAt,
+          },
+          select: { id: true },
+        });
+        return { kind: 'rotated', userId: target.userId };
+      },
+    );
+
+    if (outcome.kind === 'reused') {
+      this.logger.warn(
+        `Refresh token reuse detected; revoked session family ${outcome.familyId}`,
+      );
+    }
+    if (outcome.kind !== 'rotated') {
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
-    return this.buildSession(userId, next.token, expiresAt);
+    return this.buildSession(outcome.userId, next.token, expiresAt);
   }
 
   /**

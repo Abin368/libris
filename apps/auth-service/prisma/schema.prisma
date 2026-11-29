@@ -32,8 +32,9 @@ model User {
 }
 
 model RefreshSession {
-  id     String @id @default(uuid(7)) @db.Uuid
-  userId String @map("user_id") @db.Uuid
+  id       String @id @default(uuid(7)) @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+  familyId String @map("family_id") @db.Uuid
 
   // Hash (e.g. SHA-256 hex) of the opaque refresh token. Never store the token.
   tokenHash String @unique @map("token_hash")
@@ -44,8 +45,9 @@ model RefreshSession {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Lists/revokes all sessions of a user; expiresAt supports cleanup of expired rows.
+  // Lists/revokes sessions by user or token family; expiresAt supports cleanup of expired rows.
   @@index([userId])
+  @@index([familyId])
   @@index([expiresAt])
   @@map("refresh_sessions")
 }

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 
@@ -23,6 +23,11 @@ export class RefreshTokenService {
   generate(): GeneratedRefreshToken {
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     return { token, tokenHash: this.hash(token) };
+  }
+
+  /** Mints a unique identifier shared by all rotations of one login session. */
+  generateFamilyId(): string {
+    return randomUUID();
   }
 
   hash(token: string): string {

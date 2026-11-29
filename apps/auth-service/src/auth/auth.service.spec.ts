@@ -33,10 +33,13 @@ describe('AuthService', () => {
       create: ReturnType<typeof vi.fn>;
     };
     refreshSession: {
-      create: ReturnType<typeof vi.fn>;
-      updateMany: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
       findUniqueOrThrow: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
     };
+    $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   };
   let passwords: {
@@ -46,6 +49,9 @@ describe('AuthService', () => {
   let accessTokens: { issue: ReturnType<typeof vi.fn> };
   let service: AuthService;
 
+  const existingFamilyId = '0192f5a0-0000-7000-8000-000000000099';
+  const existingSessionId = '0192f5a0-0000-7000-8000-000000000055';
+
   beforeEach(() => {
     prisma = {
       user: {
@@ -53,12 +59,20 @@ describe('AuthService', () => {
         create: vi.fn().mockResolvedValue(createdUser),
       },
       refreshSession: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: existingSessionId,
+          userId: createdUser.id,
+          familyId: existingFamilyId,
+        }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          revokedAt: null,
+          expiresAt: new Date(Date.now() + 3_600_000),
+        }),
         create: vi.fn().mockResolvedValue({ id: 'session-id' }),
+        update: vi.fn().mockResolvedValue({ id: existingSessionId }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: vi
-          .fn()
-          .mockResolvedValue({ userId: createdUser.id }),
       },
+      $queryRaw: vi.fn().mockResolvedValue([]),
       $transaction: vi.fn(),
     };
     // The transaction callback receives the same mocked delegates.
@@ -224,7 +238,7 @@ describe('AuthService', () => {
       );
     });
 
-    it('stores only the hash of the refresh token', async () => {
+    it('stores only the hash of the refresh token and assigns a new token family', async () => {
       const session = await service.login({
         email: 'user@example.com',
         password: PASSWORD,
@@ -232,9 +246,23 @@ describe('AuthService', () => {
 
       const { data } = prisma.refreshSession.create.mock.calls[0][0];
       expect(data.userId).toBe(createdUser.id);
+      expect(data.familyId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       expect(data.tokenHash).toBe(refreshTokens.hash(session.refreshToken));
       expect(JSON.stringify(data)).not.toContain(session.refreshToken);
       expect(data.expiresAt).toBe(session.refreshTokenExpiresAt);
+    });
+
+    it('creates a distinct token family for each independent login', async () => {
+      await service.login({ email: 'user@example.com', password: PASSWORD });
+      await service.login({ email: 'user@example.com', password: PASSWORD });
+
+      const firstFamily =
+        prisma.refreshSession.create.mock.calls[0][0].data.familyId;
+      const secondFamily =
+        prisma.refreshSession.create.mock.calls[1][0].data.familyId;
+      expect(firstFamily).not.toBe(secondFamily);
     });
 
     it('rejects a wrong password with a generic 401 and creates no session', async () => {
@@ -297,35 +325,106 @@ describe('AuthService', () => {
   describe('refresh', () => {
     const presented = refreshTokens.generate();
 
-    it('revokes the presented session and creates a new one in one transaction', async () => {
+    it('locks the family, revokes the presented session, and creates a successor in the same family', async () => {
       const session = await service.refresh(presented.token);
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      const updateArgs = prisma.refreshSession.updateMany.mock.calls[0][0];
-      expect(updateArgs.where).toMatchObject({
-        tokenHash: presented.tokenHash,
-        revokedAt: null,
+      expect(prisma.refreshSession.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: presented.tokenHash },
+        select: { id: true, userId: true, familyId: true },
       });
-      expect(updateArgs.where.expiresAt.gt).toBeInstanceOf(Date);
-      expect(updateArgs.data.revokedAt).toBeInstanceOf(Date);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.refreshSession.update).toHaveBeenCalledWith({
+        where: { id: existingSessionId },
+        data: { revokedAt: expect.any(Date) },
+        select: { id: true },
+      });
+      expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
 
       const { data } = prisma.refreshSession.create.mock.calls[0][0];
       expect(data.userId).toBe(createdUser.id);
+      expect(data.familyId).toBe(existingFamilyId);
       expect(data.tokenHash).toBe(refreshTokens.hash(session.refreshToken));
       expect(data.tokenHash).not.toBe(presented.tokenHash);
+      expect(JSON.stringify(data)).not.toContain(session.refreshToken);
       expect(session.refreshToken).not.toBe(presented.token);
       expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id);
       expect(session.accessToken).toBe('access.jwt.token');
     });
 
-    it('rejects when no active session matches (unknown, revoked, expired or already rotated)', async () => {
-      prisma.refreshSession.updateMany.mockResolvedValue({ count: 0 });
+    it('rejects an unknown token with a generic 401 and revokes nothing', async () => {
+      prisma.refreshSession.findUnique.mockResolvedValue(null);
 
       const attempt = service.refresh(presented.token);
 
       await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(attempt).rejects.toMatchObject({
+        message: 'Invalid or expired refresh token',
+      });
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.refreshSession.update).not.toHaveBeenCalled();
+      expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
       expect(prisma.refreshSession.create).not.toHaveBeenCalled();
       expect(accessTokens.issue).not.toHaveBeenCalled();
+    });
+
+    it('rejects an expired unrevoked session without revoking or rotating it', async () => {
+      prisma.refreshSession.findUniqueOrThrow.mockResolvedValue({
+        revokedAt: null,
+        expiresAt: new Date(Date.now() - 1_000),
+      });
+
+      const attempt = service.refresh(presented.token);
+
+      await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(attempt).rejects.toMatchObject({
+        message: 'Invalid or expired refresh token',
+      });
+      expect(prisma.refreshSession.update).not.toHaveBeenCalled();
+      expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+      expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+      expect(accessTokens.issue).not.toHaveBeenCalled();
+    });
+
+    it('detects reuse of a revoked token, commits revocation of its entire family, and throws the generic 401', async () => {
+      const logWarn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      // Even if the reused predecessor's own expiresAt has already passed,
+      // revokedAt !== null proves reuse while a newer rotated sibling may live.
+      prisma.refreshSession.findUniqueOrThrow.mockResolvedValue({
+        revokedAt: new Date('2026-11-28T09:00:00.000Z'),
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+
+      let transactionCommitted = false;
+      prisma.$transaction.mockImplementation(async (callback) => {
+        const result = await callback(prisma);
+        transactionCommitted = true;
+        return result;
+      });
+
+      const attempt = service.refresh(presented.token);
+
+      await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(attempt).rejects.toMatchObject({
+        message: 'Invalid or expired refresh token',
+      });
+      expect(transactionCommitted).toBe(true);
+      expect(prisma.refreshSession.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+        where: { familyId: existingFamilyId, revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+      expect(prisma.refreshSession.update).not.toHaveBeenCalled();
+      expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+      expect(accessTokens.issue).not.toHaveBeenCalled();
+
+      expect(logWarn).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(logWarn.mock.calls);
+      expect(logged).toContain(existingFamilyId);
+      expect(logged).not.toContain(presented.token);
+      expect(logged).not.toContain(presented.tokenHash);
     });
 
     it('rejects malformed tokens without touching the database', async () => {
@@ -337,13 +436,27 @@ describe('AuthService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
-    it('lets only one of several concurrent redemptions succeed', async () => {
-      // Models the database: the conditional update matches exactly once.
-      let available = true;
-      prisma.refreshSession.updateMany.mockImplementation(async () => {
-        const count = available ? 1 : 0;
-        available = false;
-        return { count };
+    it('creates at most one successor under concurrent redemptions and revokes the family on the replayed losers', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      // Models PostgreSQL's per-family FOR UPDATE lock: transactions on the
+      // same family execute serially once the row lock is acquired.
+      let revokedAt: Date | null = null;
+      let lock = Promise.resolve();
+      prisma.$transaction.mockImplementation((callback) => {
+        const next = lock.then(() => callback(prisma));
+        lock = next.then(
+          () => undefined,
+          () => undefined,
+        );
+        return next;
+      });
+      prisma.refreshSession.findUniqueOrThrow.mockImplementation(async () => ({
+        revokedAt,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      }));
+      prisma.refreshSession.update.mockImplementation(async ({ data }) => {
+        revokedAt = data.revokedAt;
+        return { id: existingSessionId };
       });
 
       const results = await Promise.allSettled(
@@ -351,7 +464,12 @@ describe('AuthService', () => {
       );
 
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(4);
       expect(prisma.refreshSession.create).toHaveBeenCalledTimes(1);
+      expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+        where: { familyId: existingFamilyId, revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
     });
   });
 
