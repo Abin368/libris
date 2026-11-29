@@ -11,6 +11,10 @@ export interface AccessTokenClaims {
   sub: string;
   /** Unique token ID. */
   jti: string;
+  /** Token issuer. */
+  iss: string;
+  /** Intended audience. */
+  aud: string;
   iat: number;
   exp: number;
 }
@@ -22,9 +26,9 @@ export interface IssuedAccessToken {
 }
 
 // Pinned on both sign and verify so a token can never choose its own algorithm.
-const ALGORITHM = 'HS256';
+const ALGORITHM = 'ES256';
 
-/** Signs and verifies short-lived JWT access tokens. Never logs tokens. */
+/** Signs and verifies short-lived ES256 JWT access tokens. Never logs tokens. */
 @Injectable()
 export class AccessTokenService {
   constructor(
@@ -37,8 +41,10 @@ export class AccessTokenService {
     const token = await this.jwt.signAsync(
       {},
       {
-        secret: this.settings.jwtSecret,
+        privateKey: this.settings.jwtPrivateKey,
         algorithm: ALGORITHM,
+        issuer: this.settings.jwtIssuer,
+        audience: this.settings.jwtAudience,
         subject: userId,
         jwtid: randomUUID(),
         expiresIn,
@@ -47,11 +53,13 @@ export class AccessTokenService {
     return { token, expiresIn };
   }
 
-  /** Verifies signature, algorithm and expiry; throws when invalid. */
+  /** Verifies signature, algorithm, issuer, audience and expiry; throws when invalid. */
   verify(token: string): Promise<AccessTokenClaims> {
     return this.jwt.verifyAsync<AccessTokenClaims>(token, {
-      secret: this.settings.jwtSecret,
+      publicKey: this.settings.jwtPublicKey,
       algorithms: [ALGORITHM],
+      issuer: this.settings.jwtIssuer,
+      audience: this.settings.jwtAudience,
     });
   }
 }

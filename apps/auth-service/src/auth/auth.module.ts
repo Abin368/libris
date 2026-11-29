@@ -1,9 +1,7 @@
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 
-import type { EnvironmentVariables } from '../config/env.validation.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AccessTokenGuard } from './access-token.guard.js';
 import { AccessTokenService } from './access-token.service.js';
@@ -15,15 +13,7 @@ import { RefreshCookieService } from './refresh-cookie.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 
 @Module({
-  imports: [
-    PrismaModule,
-    JwtModule.registerAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({
-        secret: config.get('JWT_ACCESS_SECRET', { infer: true }),
-      }),
-    }),
-  ],
+  imports: [PrismaModule, JwtModule.register({})],
   controllers: [AuthController],
   providers: [
     AuthService,

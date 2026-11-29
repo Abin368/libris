@@ -1,7 +1,12 @@
+import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import type { EnvironmentVariables } from '../config/env.validation.js';
+import {
+  type EnvironmentVariables,
+  normalizePemKey,
+} from '../config/env.validation.js';
 
 /** Options shared by `Set-Cookie` and its clearing counterpart. */
 export interface RefreshCookieOptions {
@@ -17,7 +22,10 @@ export interface RefreshCookieOptions {
  */
 @Injectable()
 export class AuthSettings {
-  readonly jwtSecret: string;
+  readonly jwtPrivateKey: KeyObject;
+  readonly jwtPublicKey: KeyObject;
+  readonly jwtIssuer: string;
+  readonly jwtAudience: string;
   readonly accessTokenTtlSeconds: number;
   readonly refreshTokenTtlSeconds: number;
   readonly refreshCookieName = 'refresh_token';
@@ -27,7 +35,16 @@ export class AuthSettings {
     @Inject(ConfigService)
     config: ConfigService<EnvironmentVariables, true>,
   ) {
-    this.jwtSecret = config.get('JWT_ACCESS_SECRET', { infer: true });
+    const privateKeyPem = normalizePemKey(
+      config.get('JWT_ACCESS_PRIVATE_KEY', { infer: true }),
+    );
+    this.jwtPrivateKey = createPrivateKey({
+      key: privateKeyPem,
+      format: 'pem',
+    });
+    this.jwtPublicKey = createPublicKey(this.jwtPrivateKey);
+    this.jwtIssuer = config.get('JWT_ISSUER', { infer: true });
+    this.jwtAudience = config.get('JWT_AUDIENCE', { infer: true });
     this.accessTokenTtlSeconds = config.get('JWT_ACCESS_TTL_SECONDS', {
       infer: true,
     });

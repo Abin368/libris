@@ -33,6 +33,8 @@ describe('Login, refresh and logout (e2e)', () => {
   let refreshTokens: RefreshTokenService;
   let passwordHash: string;
   let accessTtl: number;
+  let jwtIssuer: string;
+  let jwtAudience: string;
   let refreshTtl: number;
   let cookiePath: string;
 
@@ -150,6 +152,8 @@ describe('Login, refresh and logout (e2e)', () => {
     const config =
       app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
     accessTtl = config.get('JWT_ACCESS_TTL_SECONDS', { infer: true });
+    jwtIssuer = config.get('JWT_ISSUER', { infer: true });
+    jwtAudience = config.get('JWT_AUDIENCE', { infer: true });
     refreshTtl = config.get('REFRESH_TOKEN_TTL_SECONDS', { infer: true });
     cookiePath = config.get('REFRESH_COOKIE_PATH', { infer: true });
     passwordHash = await app.get(PasswordService).hash(PASSWORD);
@@ -186,20 +190,29 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(accessToken.split('.')).toHaveLength(3);
     });
 
-    it('issues a correctly signed token containing only sub, jti, iat and exp', async () => {
+    it('issues a correctly signed ES256 token containing only sub, jti, iss, aud, iat and exp', async () => {
       const user = await createUser('claims');
 
       const { accessToken } = await loginAs(user.email);
 
       const claims = await accessTokens.verify(accessToken);
-      expect(Object.keys(claims).sort()).toEqual(['exp', 'iat', 'jti', 'sub']);
+      expect(Object.keys(claims).sort()).toEqual([
+        'aud',
+        'exp',
+        'iat',
+        'iss',
+        'jti',
+        'sub',
+      ]);
       expect(claims.sub).toBe(user.id);
+      expect(claims.iss).toBe(jwtIssuer);
+      expect(claims.aud).toBe(jwtAudience);
       expect(claims.jti).toMatch(/^[0-9a-f-]{36}$/);
       expect(claims.exp - claims.iat).toBe(accessTtl);
       const header = JSON.parse(
         Buffer.from(accessToken.split('.')[0], 'base64url').toString(),
       );
-      expect(header.alg).toBe('HS256');
+      expect(header.alg).toBe('ES256');
     });
 
     it('sets a hardened refresh cookie', async () => {

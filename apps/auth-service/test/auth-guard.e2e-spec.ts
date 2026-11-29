@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -12,6 +12,7 @@ import request from 'supertest';
 import { configureApp } from './../src/app.setup.js';
 import { AppModule } from './../src/app.module.js';
 import { AccessTokenService } from './../src/auth/access-token.service.js';
+import { AuthSettings } from './../src/auth/auth-settings.js';
 import { PasswordService } from './../src/auth/password.service.js';
 import type { EnvironmentVariables } from './../src/config/env.validation.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
@@ -35,7 +36,8 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
   let app: NestFastifyApplication;
   let prisma: PrismaService;
   let accessTokens: AccessTokenService;
-  let secret: string;
+  let settings: AuthSettings;
+  let privateKeyPem: string;
   let passwordHash: string;
   const jwt = new JwtService();
   const capturedOutput: string[] = [];
@@ -87,9 +89,10 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
 
     prisma = app.get(PrismaService);
     accessTokens = app.get(AccessTokenService);
-    secret = app
+    settings = app.get(AuthSettings);
+    privateKeyPem = app
       .get<ConfigService<EnvironmentVariables, true>>(ConfigService)
-      .get('JWT_ACCESS_SECRET', { infer: true });
+      .get('JWT_ACCESS_PRIVATE_KEY', { infer: true });
     passwordHash = await app.get(PasswordService).hash(PASSWORD);
   });
 
@@ -123,13 +126,18 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
       expect(response.body).toEqual(REJECTION);
     });
 
-    it('rejects a token signed with a different secret', async () => {
+    it('rejects a token signed with a different EC P-256 key', async () => {
+      const { privateKey: foreignPrivateKey } = generateKeyPairSync('ec', {
+        namedCurve: 'prime256v1',
+      });
       const forged = jwt.sign(
         {},
         {
-          secret: 'a-different-secret-that-is-also-32-characters-long',
+          privateKey: foreignPrivateKey,
+          algorithm: 'ES256',
+          issuer: settings.jwtIssuer,
+          audience: settings.jwtAudience,
           subject: randomUUID(),
-          algorithm: 'HS256',
         },
       );
 
@@ -143,7 +151,12 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
       const { token } = await accessTokens.issue(randomUUID());
       const [header, , signature] = token.split('.');
       const payload = Buffer.from(
-        JSON.stringify({ sub: randomUUID(), exp: 4_102_444_800 }),
+        JSON.stringify({
+          sub: randomUUID(),
+          iss: settings.jwtIssuer,
+          aud: settings.jwtAudience,
+          exp: 4_102_444_800,
+        }),
       ).toString('base64url');
 
       const response = await me(`Bearer ${header}.${payload}.${signature}`);
@@ -156,6 +169,8 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
         Buffer.from(JSON.stringify(value)).toString('base64url');
       const unsigned = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
         sub: randomUUID(),
+        iss: settings.jwtIssuer,
+        aud: settings.jwtAudience,
         exp: 4_102_444_800,
       })}.`;
 
@@ -164,10 +179,85 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
       expect(response.status).toBe(401);
     });
 
+    it('rejects an HS256 token (including one signed with the public key)', async () => {
+      const publicKeyPem = settings.jwtPublicKey.export({
+        type: 'spki',
+        format: 'pem',
+      });
+      const hs256 = jwt.sign(
+        {},
+        {
+          secret: publicKeyPem,
+          algorithm: 'HS256',
+          issuer: settings.jwtIssuer,
+          audience: settings.jwtAudience,
+          subject: randomUUID(),
+        },
+      );
+
+      const response = await me(`Bearer ${hs256}`);
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual(REJECTION);
+    });
+
+    it('rejects a token with an incorrect issuer or audience', async () => {
+      const wrongIssuer = jwt.sign(
+        {},
+        {
+          privateKey: settings.jwtPrivateKey,
+          algorithm: 'ES256',
+          issuer: 'wrong-issuer',
+          audience: settings.jwtAudience,
+          subject: randomUUID(),
+        },
+      );
+      const wrongAudience = jwt.sign(
+        {},
+        {
+          privateKey: settings.jwtPrivateKey,
+          algorithm: 'ES256',
+          issuer: settings.jwtIssuer,
+          audience: 'wrong-audience',
+          subject: randomUUID(),
+        },
+      );
+
+      for (const token of [wrongIssuer, wrongAudience]) {
+        const response = await me(`Bearer ${token}`);
+        expect(response.status).toBe(401);
+        expect(response.body).toEqual(REJECTION);
+      }
+    });
+
+    it('rejects a validly signed token without a subject', async () => {
+      const noSubject = jwt.sign(
+        {},
+        {
+          privateKey: settings.jwtPrivateKey,
+          algorithm: 'ES256',
+          issuer: settings.jwtIssuer,
+          audience: settings.jwtAudience,
+        },
+      );
+
+      const response = await me(`Bearer ${noSubject}`);
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual(REJECTION);
+    });
+
     it('rejects an expired token', async () => {
       const expired = jwt.sign(
         {},
-        { secret, subject: randomUUID(), expiresIn: -10, algorithm: 'HS256' },
+        {
+          privateKey: settings.jwtPrivateKey,
+          algorithm: 'ES256',
+          issuer: settings.jwtIssuer,
+          audience: settings.jwtAudience,
+          subject: randomUUID(),
+          expiresIn: -10,
+        },
       );
 
       const response = await me(`Bearer ${expired}`);
@@ -311,7 +401,11 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
       for (const value of sensitiveValues) {
         expect(output.includes(value)).toBe(false);
       }
-      expect(output).not.toContain(secret);
+      expect(output).not.toContain(privateKeyPem);
+      const keyBodySnippet = privateKeyPem.split('\n')[1];
+      if (keyBodySnippet) {
+        expect(output).not.toContain(keyBodySnippet);
+      }
     });
   });
 });

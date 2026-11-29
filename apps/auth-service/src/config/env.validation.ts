@@ -1,3 +1,5 @@
+import { createPrivateKey } from 'node:crypto';
+
 import Joi from 'joi';
 
 /**
@@ -13,17 +15,29 @@ export interface EnvironmentVariables {
 
   // Service-specific (apps/auth-service/.env)
   PORT: number;
-  JWT_ACCESS_SECRET: string;
+  JWT_ACCESS_PRIVATE_KEY: string;
+  JWT_ISSUER: string;
+  JWT_AUDIENCE: string;
   JWT_ACCESS_TTL_SECONDS: number;
   REFRESH_TOKEN_TTL_SECONDS: number;
   REFRESH_COOKIE_PATH: string;
 }
 
-/** HS256 needs at least 256 bits of key material; 32 characters is the floor. */
-export const JWT_SECRET_MIN_LENGTH = 32;
-const PLACEHOLDER_SECRET_PATTERN = /change-me/i;
+export const DEFAULT_JWT_ISSUER = 'libris-auth';
+export const DEFAULT_JWT_AUDIENCE = 'libris-api';
+
+const PLACEHOLDER_KEY_PATTERN = /change-me|example|dev-only/i;
+const REQUIRED_EC_CURVE = 'prime256v1';
 
 const POSTGRES_PROTOCOLS = ['postgres:', 'postgresql:'];
+
+/**
+ * Normalizes a PEM key loaded from an environment variable, converting escaped
+ * `\n` / `\r\n` sequences to real line breaks.
+ */
+export function normalizePemKey(value: string): string {
+  return value.trim().replace(/\\r\\n|\\n/g, '\n');
+}
 
 /**
  * Validates the shape of a PostgreSQL connection URL without ever echoing it:
@@ -49,14 +63,37 @@ const postgresUrl = (value: string, helpers: Joi.CustomHelpers) => {
   return value;
 };
 
-/** Rejects the `.env.example` placeholder when running in production. */
-const productionSecret = (value: string, helpers: Joi.CustomHelpers) => {
-  const nodeEnv = (helpers.state.ancestors[0] as { NODE_ENV?: string })
-    .NODE_ENV;
-  if (nodeEnv === 'production' && PLACEHOLDER_SECRET_PATTERN.test(value)) {
-    return helpers.error('any.invalid');
+/**
+ * Validates an ES256 (EC P-256 / prime256v1) private key in PEM format without
+ * ever echoing key material in error messages.
+ */
+const ecP256PrivateKey = (value: string, helpers: Joi.CustomHelpers) => {
+  if (PLACEHOLDER_KEY_PATTERN.test(value)) {
+    return helpers.error('jwt.placeholder');
   }
-  return value;
+
+  const normalized = normalizePemKey(value);
+  if (
+    !normalized.includes('-----BEGIN ') ||
+    !normalized.includes('-----END ')
+  ) {
+    return helpers.error('jwt.invalidKey');
+  }
+
+  try {
+    const key = createPrivateKey({ key: normalized, format: 'pem' });
+    if (
+      key.type !== 'private' ||
+      key.asymmetricKeyType !== 'ec' ||
+      key.asymmetricKeyDetails?.namedCurve !== REQUIRED_EC_CURVE
+    ) {
+      return helpers.error('jwt.invalidKey');
+    }
+  } catch {
+    return helpers.error('jwt.invalidKey');
+  }
+
+  return normalized;
 };
 
 export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
@@ -72,15 +109,21 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
 
   PORT: Joi.number().port().default(3001),
 
-  // The secret is never echoed: every message below uses only the label.
-  JWT_ACCESS_SECRET: Joi.string()
-    .min(JWT_SECRET_MIN_LENGTH)
-    .custom(productionSecret)
+  // The private key is never echoed: every message below uses only the label.
+  JWT_ACCESS_PRIVATE_KEY: Joi.string()
+    .custom(ecP256PrivateKey)
     .required()
     .messages({
-      'string.min': `{{#label}} must be at least ${JWT_SECRET_MIN_LENGTH} characters long`,
-      'any.invalid': '{{#label}} must not be a placeholder value in production',
+      'jwt.placeholder': '{{#label}} must not be a placeholder or dev value',
+      'jwt.invalidKey':
+        '{{#label}} must be a valid EC P-256 (prime256v1) private key in PEM format',
     }),
+  JWT_ISSUER: Joi.string().trim().min(1).max(255).default(DEFAULT_JWT_ISSUER),
+  JWT_AUDIENCE: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_JWT_AUDIENCE),
   // Short-lived access token: 15 minutes by default, at most 1 hour.
   JWT_ACCESS_TTL_SECONDS: Joi.number().integer().min(1).max(3600).default(900),
   // Refresh session lifetime: 7 days by default, at most 90 days.

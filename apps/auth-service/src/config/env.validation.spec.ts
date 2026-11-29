@@ -1,6 +1,29 @@
-import { envValidationSchema } from './env.validation.js';
+import { generateKeyPairSync } from 'node:crypto';
 
-const SECRET = 'a-valid-secret-with-more-than-thirty-two-characters';
+import {
+  DEFAULT_JWT_AUDIENCE,
+  DEFAULT_JWT_ISSUER,
+  envValidationSchema,
+} from './env.validation.js';
+
+const { privateKey: p256PrivateKeyPem, publicKey: p256PublicKeyPem } =
+  generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+
+const { privateKey: p384PrivateKeyPem } = generateKeyPairSync('ec', {
+  namedCurve: 'secp384r1',
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+
+const { privateKey: rsaPrivateKeyPem } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
 
 const validate = (overrides: Record<string, unknown> = {}) =>
   envValidationSchema.validate(
@@ -8,52 +31,74 @@ const validate = (overrides: Record<string, unknown> = {}) =>
       POSTGRES_HOST: 'localhost',
       POSTGRES_PORT: 5435,
       AUTH_DATABASE_URL: 'postgresql://user:pw@localhost:5435/auth_db',
-      JWT_ACCESS_SECRET: SECRET,
+      JWT_ACCESS_PRIVATE_KEY: p256PrivateKeyPem,
       ...overrides,
     },
     { abortEarly: false },
   );
 
 describe('envValidationSchema (JWT / refresh settings)', () => {
-  it('applies secure defaults: 15 minute access tokens, 7 day sessions, /auth cookie path', () => {
+  it('applies secure defaults: issuer, audience, 15 minute access tokens, 7 day sessions, /auth cookie path', () => {
     const { error, value } = validate();
 
     expect(error).toBeUndefined();
+    expect(value.JWT_ISSUER).toBe(DEFAULT_JWT_ISSUER);
+    expect(value.JWT_AUDIENCE).toBe(DEFAULT_JWT_AUDIENCE);
     expect(value.JWT_ACCESS_TTL_SECONDS).toBe(900);
     expect(value.REFRESH_TOKEN_TTL_SECONDS).toBe(604_800);
     expect(value.REFRESH_COOKIE_PATH).toBe('/auth');
   });
 
-  it('requires JWT_ACCESS_SECRET', () => {
-    const { error } = validate({ JWT_ACCESS_SECRET: undefined });
+  it('requires JWT_ACCESS_PRIVATE_KEY', () => {
+    const { error } = validate({ JWT_ACCESS_PRIVATE_KEY: undefined });
 
-    expect(error?.message).toContain('"JWT_ACCESS_SECRET" is required');
+    expect(error?.message).toContain('"JWT_ACCESS_PRIVATE_KEY" is required');
   });
 
-  it('rejects a short secret without echoing it', () => {
-    const short = 'too-short-secret';
+  it('accepts an EC P-256 private key with escaped \\n newlines and normalizes it', () => {
+    const escaped = p256PrivateKeyPem.trim().replace(/\n/g, '\\n');
 
-    const { error } = validate({ JWT_ACCESS_SECRET: short });
+    const { error, value } = validate({ JWT_ACCESS_PRIVATE_KEY: escaped });
 
-    expect(error?.message).toContain('at least 32 characters');
-    expect(error?.message).not.toContain(short);
+    expect(error).toBeUndefined();
+    expect(value.JWT_ACCESS_PRIVATE_KEY).toContain('\n');
+    expect(value.JWT_ACCESS_PRIVATE_KEY).not.toContain('\\n');
   });
 
-  it('rejects the placeholder secret in production only, without echoing it', () => {
+  it('rejects a placeholder or dev key in development and production without echoing it', () => {
     const placeholder =
-      'change-me-generate-a-random-secret-of-at-least-32-characters';
+      '-----BEGIN PRIVATE KEY-----\\nchange-me-generate-an-ec-p256-private-key\\n-----END PRIVATE KEY-----';
 
-    expect(validate({ JWT_ACCESS_SECRET: placeholder }).error).toBeUndefined();
+    for (const nodeEnv of ['development', 'production']) {
+      const { error } = validate({
+        NODE_ENV: nodeEnv,
+        JWT_ACCESS_PRIVATE_KEY: placeholder,
+      });
 
-    const { error } = validate({
-      NODE_ENV: 'production',
-      JWT_ACCESS_SECRET: placeholder,
-    });
-    expect(error?.message).toContain('placeholder');
-    expect(error?.message).not.toContain(placeholder);
+      expect(error?.message).toContain('placeholder');
+      expect(error?.message).not.toContain('change-me');
+      expect(error?.message).not.toContain(placeholder);
+    }
   });
 
   it.each([
+    ['non-PEM text', 'not-a-valid-private-key-material'],
+    ['a public key instead of a private key', p256PublicKeyPem],
+    ['an EC key on the wrong curve (P-384)', p384PrivateKeyPem],
+    ['an RSA private key', rsaPrivateKeyPem],
+  ])('rejects %s without echoing key material', (_label, invalidKey) => {
+    const { error } = validate({ JWT_ACCESS_PRIVATE_KEY: invalidKey });
+
+    expect(error?.message).toContain('EC P-256 (prime256v1) private key');
+    const bodySnippet = invalidKey.split('\n')[1] ?? invalidKey;
+    expect(error?.message).not.toContain(bodySnippet);
+  });
+
+  it.each([
+    ['JWT_ISSUER', ''],
+    ['JWT_ISSUER', '   '],
+    ['JWT_AUDIENCE', ''],
+    ['JWT_AUDIENCE', '   '],
     ['JWT_ACCESS_TTL_SECONDS', 0],
     ['JWT_ACCESS_TTL_SECONDS', 3601],
     ['JWT_ACCESS_TTL_SECONDS', 1.5],
@@ -67,12 +112,16 @@ describe('envValidationSchema (JWT / refresh settings)', () => {
 
   it('accepts configured values', () => {
     const { error, value } = validate({
+      JWT_ISSUER: 'custom-issuer',
+      JWT_AUDIENCE: 'custom-audience',
       JWT_ACCESS_TTL_SECONDS: '600',
       REFRESH_TOKEN_TTL_SECONDS: '86400',
       REFRESH_COOKIE_PATH: '/api/auth',
     });
 
     expect(error).toBeUndefined();
+    expect(value.JWT_ISSUER).toBe('custom-issuer');
+    expect(value.JWT_AUDIENCE).toBe('custom-audience');
     expect(value.JWT_ACCESS_TTL_SECONDS).toBe(600);
     expect(value.REFRESH_TOKEN_TTL_SECONDS).toBe(86_400);
     expect(value.REFRESH_COOKIE_PATH).toBe('/api/auth');

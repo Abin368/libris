@@ -1,3 +1,5 @@
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
+
 import { type ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -8,8 +10,14 @@ import type { AuthSettings } from './auth-settings.js';
 import type { AuthenticatedRequest } from './authenticated-user.js';
 import { Public } from './public.decorator.js';
 
-const SECRET = 'unit-test-secret-that-is-at-least-32-characters-long';
-const OTHER_SECRET = 'a-different-secret-that-is-also-32-characters-long';
+const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const publicKey = createPublicKey(privateKey);
+const { privateKey: otherPrivateKey } = generateKeyPairSync('ec', {
+  namedCurve: 'prime256v1',
+});
+
+const ISSUER = 'libris-auth';
+const AUDIENCE = 'libris-api';
 const USER_ID = '0192f5a0-0000-7000-8000-000000000001';
 
 class ProtectedController {
@@ -31,7 +39,10 @@ class MixedController {
 describe('AccessTokenGuard', () => {
   // Real token service: the guard must rely on it for all verification.
   const settings = {
-    jwtSecret: SECRET,
+    jwtPrivateKey: privateKey,
+    jwtPublicKey: publicKey,
+    jwtIssuer: ISSUER,
+    jwtAudience: AUDIENCE,
     accessTokenTtlSeconds: 900,
   } as AuthSettings;
   const accessTokens = new AccessTokenService(new JwtService(), settings);
@@ -131,7 +142,16 @@ describe('AccessTokenGuard', () => {
   });
 
   it('rejects a token with an invalid signature', async () => {
-    const forged = jwt.sign({}, { secret: OTHER_SECRET, subject: USER_ID });
+    const forged = jwt.sign(
+      {},
+      {
+        privateKey: otherPrivateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+      },
+    );
     const [header, payload] = (await validToken()).split('.');
     const tampered = `${header}.${payload}.${forged.split('.')[2]}`;
 
@@ -145,7 +165,14 @@ describe('AccessTokenGuard', () => {
   it('rejects an expired token', async () => {
     const expired = jwt.sign(
       {},
-      { secret: SECRET, subject: USER_ID, expiresIn: -10, algorithm: 'HS256' },
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+        expiresIn: -10,
+      },
     );
 
     await expect(
@@ -153,16 +180,62 @@ describe('AccessTokenGuard', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('rejects unsigned and other-algorithm tokens', async () => {
-    const hs512 = jwt.sign(
+  it('rejects unsigned and HS256 tokens', async () => {
+    const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
+    const hs256 = jwt.sign(
       {},
-      { secret: SECRET, subject: USER_ID, algorithm: 'HS512' },
+      {
+        secret: 'a-symmetric-secret-of-at-least-thirty-two-characters',
+        algorithm: 'HS256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+      },
+    );
+    const hs256WithPublicKey = jwt.sign(
+      {},
+      {
+        secret: publicKeyPem,
+        algorithm: 'HS256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+      },
     );
     const none = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${Buffer.from(
-      JSON.stringify({ sub: USER_ID }),
+      JSON.stringify({ sub: USER_ID, iss: ISSUER, aud: AUDIENCE }),
     ).toString('base64url')}.`;
 
-    for (const token of [hs512, none]) {
+    for (const token of [hs256, hs256WithPublicKey, none]) {
+      await expect(
+        guard.canActivate(contextFor(requestWith(`Bearer ${token}`))),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    }
+  });
+
+  it('rejects tokens with an incorrect issuer or audience', async () => {
+    const wrongIssuer = jwt.sign(
+      {},
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: 'wrong-issuer',
+        audience: AUDIENCE,
+        subject: USER_ID,
+      },
+    );
+    const wrongAudience = jwt.sign(
+      {},
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: 'wrong-audience',
+        subject: USER_ID,
+      },
+    );
+
+    for (const token of [wrongIssuer, wrongAudience]) {
       await expect(
         guard.canActivate(contextFor(requestWith(`Bearer ${token}`))),
       ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -170,7 +243,15 @@ describe('AccessTokenGuard', () => {
   });
 
   it('rejects a validly signed token without a subject', async () => {
-    const noSubject = jwt.sign({}, { secret: SECRET, algorithm: 'HS256' });
+    const noSubject = jwt.sign(
+      {},
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+      },
+    );
 
     await expect(
       guard.canActivate(contextFor(requestWith(`Bearer ${noSubject}`))),
@@ -180,7 +261,14 @@ describe('AccessTokenGuard', () => {
   it('uses one generic message that reveals neither the token nor the reason', async () => {
     const expired = jwt.sign(
       {},
-      { secret: SECRET, subject: USER_ID, expiresIn: -10 },
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+        expiresIn: -10,
+      },
     );
     const messages = new Set<string>();
 

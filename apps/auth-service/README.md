@@ -145,25 +145,35 @@ Implementation notes:
 
 | Token         | Format                              | Lifetime (default)                          | Where it lives                                                              |
 | ------------- | ----------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------- |
-| Access token  | Signed JWT (HS256)                  | 15 minutes (`JWT_ACCESS_TTL_SECONDS=900`)   | JSON response body; the client sends it as `Authorization: Bearer <token>`. |
+| Access token  | Signed JWT (ES256 / EC P-256)       | 15 minutes (`JWT_ACCESS_TTL_SECONDS=900`)   | JSON response body; the client sends it as `Authorization: Bearer <token>`. |
 | Refresh token | Opaque, 256-bit random (base64url)  | 7 days (`REFRESH_TOKEN_TTL_SECONDS=604800`) | `HttpOnly` cookie only. Never in a response body.                           |
 
-Access-token claims are limited to `sub` (user ID), `jti` (unique ID), `iat` and `exp`.
+Access-token claims are limited to `sub` (user ID), `jti` (unique ID), `iss` (issuer), `aud` (audience), `iat` and `exp`.
 Only the SHA-256 hash of a refresh token is stored (`refresh_sessions.token_hash`); the raw value exists only in the cookie.
 The existing `User` and `RefreshSession` models are used as they are; no migration is needed.
 
 ### Environment variables
 
-Validated at startup; the service refuses to boot when a required one is missing or invalid (messages never echo secret values). See `.env.example`.
+Validated at startup; the service refuses to boot when a required one is missing or invalid (messages never echo private key material). See `.env.example`.
 
-| Variable                    | Required | Default  | Description                                                                                                  |
-| --------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------ |
-| `JWT_ACCESS_SECRET`         | yes      | -        | HS256 signing secret, at least 32 characters, random. Placeholder (`change-me...`) values are rejected when `NODE_ENV=production`. |
-| `JWT_ACCESS_TTL_SECONDS`    | no       | `900`    | Access-token lifetime in seconds (1 to 3600).                                                                |
-| `REFRESH_TOKEN_TTL_SECONDS` | no       | `604800` | Refresh-session lifetime in seconds (60 to 90 days).                                                         |
-| `REFRESH_COOKIE_PATH`       | no       | `/auth`  | Path the refresh cookie is restricted to. Change it if a gateway exposes the service under a prefix.         |
+| Variable                    | Required | Default       | Description                                                                                                                          |
+| --------------------------- | -------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `JWT_ACCESS_PRIVATE_KEY`    | yes      | -             | EC P-256 (`prime256v1`) private key in PEM format (escaped `\n` supported for single-line `.env` values). Placeholder values are rejected. |
+| `JWT_ISSUER`                | no       | `libris-auth` | Issuer (`iss`) claim written on signed tokens and required on verification.                                                          |
+| `JWT_AUDIENCE`              | no       | `libris-api`  | Audience (`aud`) claim written on signed tokens and required on verification.                                                        |
+| `JWT_ACCESS_TTL_SECONDS`    | no       | `900`         | Access-token lifetime in seconds (1 to 3600).                                                                                        |
+| `REFRESH_TOKEN_TTL_SECONDS` | no       | `604800`      | Refresh-session lifetime in seconds (60 to 90 days).                                                                                 |
+| `REFRESH_COOKIE_PATH`       | no       | `/auth`       | Path the refresh cookie is restricted to. Change it if a gateway exposes the service under a prefix.                                 |
 
-Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` and keep it in the git-ignored `.env`, or in your secret manager in production.
+The verification public key is derived automatically at startup from `JWT_ACCESS_PRIVATE_KEY` via Node's `crypto.createPublicKey()` — no separate public-key variable is required in Auth Service.
+
+Generate an EC P-256 private key formatted for `.env`:
+
+```bash
+node -e "const { generateKeyPairSync } = require('crypto'); const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1', privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }); console.log(privateKey.trim().replace(/\n/g, '\\\\n'));"
+```
+
+Keep `JWT_ACCESS_PRIVATE_KEY` secret: store it only in your git-ignored `.env` locally or in a secret manager in production, and never commit real keys to version control.
 
 ### Refresh cookie
 
@@ -227,7 +237,7 @@ curl -i -b cookies.txt -c cookies.txt -X POST http://localhost:3001/auth/logout
 
 - `auth.controller.ts`: HTTP only (routes, status codes, cookie hand-off, `Cache-Control: no-store`).
 - `auth.service.ts`: login, rotation and logout orchestration against Prisma.
-- `access-token.service.ts`: JWT signing/verification through `@nestjs/jwt` (algorithm pinned to HS256).
+- `access-token.service.ts`: JWT signing/verification through `@nestjs/jwt` (algorithm pinned to ES256, validating `iss` and `aud`).
 - `refresh-token.service.ts`: random token generation and SHA-256 hashing.
 - `refresh-cookie.service.ts`: the only place that builds, reads and clears the cookie.
 - `auth-settings.ts`: typed view of the validated environment. `password.service.ts`: Argon2id hash/verify.
@@ -238,7 +248,7 @@ curl -i -b cookies.txt -c cookies.txt -X POST http://localhost:3001/auth/logout
 - There is no rate limiting or lockout yet; add `@nestjs/throttler` (or gateway limits) on `/auth/login` and `/auth/refresh` before exposing the service publicly.
 - A reused (already rotated) token is rejected, but the user's other sessions are not revoked automatically (token-family revocation is a possible future hardening).
 - Expired and revoked `refresh_sessions` rows are not deleted yet; a cleanup job can use the `expires_at` index.
-- `JWT_ACCESS_SECRET` is a shared symmetric key, so every verifier needs it. Moving to asymmetric keys (RS256/EdDSA) would let other services verify without being able to sign.
+- Access tokens are signed with an asymmetric ES256 private key owned solely by Auth Service; downstream services can verify tokens using only the derived public key without being able to sign.
 - Access tokens are stateless and cannot be revoked before expiry; the short lifetime bounds exposure after logout.
 - Running behind a TLS-terminating proxy: keep `NODE_ENV=production` so cookies are `Secure`.
 
