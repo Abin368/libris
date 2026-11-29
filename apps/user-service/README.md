@@ -1,14 +1,14 @@
 # User Service
 
 NestJS (Fastify, ESM) service that will own user **profile** data for Libris.
-Currently it contains the foundation (configuration, the database, a health endpoint) and **verify-only JWT authentication**: every route requires a valid Auth Service access token unless marked @Public(). There are no profile endpoints yet.
+Currently it contains the foundation (configuration, the database, a health endpoint), **verify-only JWT authentication** (every route requires a valid Auth Service access token unless marked @Public()) and the first business functionality: the authenticated user's profile (`GET`/`PATCH /profiles/me`).
 
 | | |
 | --- | --- |
 | Port | `3002` (`PORT`) |
 | Database | `user_db` (PostgreSQL, same container as `auth_db`, separate database) |
 | ORM | Prisma 7 with the `@prisma/adapter-pg` driver adapter |
-| Endpoint | `GET /health` (public; every other route requires a Bearer access token) |
+| Endpoints | `GET /health` (public), `GET /profiles/me` and `PATCH /profiles/me` (Bearer access token required) |
 
 ## What it owns
 
@@ -57,6 +57,82 @@ node --env-file=apps/auth-service/.env -e "const { createPublicKey } = require('
 ```
 
 In production, set JWT_ACCESS_PUBLIC_KEY from your secret/config manager. Rotating the Auth Service key means updating this value too (there is no JWKS or key-id support yet).
+
+## Profile API
+
+Both endpoints act on the **authenticated user's own profile**. The profile ID is always the access token's `sub` (via `@CurrentUser()`): there is no ID in the path, query or body, and query parameters or headers such as `x-user-id` are ignored. Neither route is `@Public()`, so the global `AccessTokenGuard` protects them.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/profiles/me` | Return the profile, creating an empty one on first use |
+| `PATCH` | `/profiles/me` | Partially update the profile (creating it if missing) |
+
+**Authentication**: send `Authorization: Bearer <access token>` (an ES256 token issued by the Auth Service). A missing or invalid token returns the generic `401` `Invalid or missing access token`.
+
+**Response** (both endpoints, status `200`, `Cache-Control: no-store`):
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string (UUID) | The user's ID |
+| `displayName` | string or `null` | |
+| `bio` | string or `null` | |
+| `avatarUrl` | string or `null` | A URL only; there are no uploads |
+| `createdAt` | ISO 8601 string | |
+| `updatedAt` | ISO 8601 string | Maintained by Prisma |
+
+### `GET /profiles/me`
+
+The Auth Service does not create a profile when a user registers, so the first `GET` creates an empty one (`displayName`, `bio` and `avatarUrl` are `null`) using the token's user ID. This is a single Prisma `upsert` on the primary key (`INSERT ... ON CONFLICT`), so simultaneous first requests create exactly one row. Later requests return the stored profile without modifying it (`updatedAt` does not change).
+
+```bash
+curl http://localhost:3002/profiles/me -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+```json
+{
+  "id": "0192f5a0-0000-7000-8000-000000000001",
+  "displayName": null,
+  "bio": null,
+  "avatarUrl": null,
+  "createdAt": "2026-11-29T18:30:00.000Z",
+  "updatedAt": "2026-11-29T18:30:00.000Z"
+}
+```
+
+### `PATCH /profiles/me`
+
+```bash
+curl -X PATCH http://localhost:3002/profiles/me \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"displayName":"Reader One","bio":"I like books.","avatarUrl":"https://cdn.example.com/avatars/1.png"}'
+```
+
+```json
+{
+  "id": "0192f5a0-0000-7000-8000-000000000001",
+  "displayName": "Reader One",
+  "bio": "I like books.",
+  "avatarUrl": "https://cdn.example.com/avatars/1.png",
+  "createdAt": "2026-11-29T18:30:00.000Z",
+  "updatedAt": "2026-11-29T18:31:12.000Z"
+}
+```
+
+Validation (Zod, via Nest's `StandardSchemaValidationPipe`, the same convention as the Auth Service; failures return `400 Bad Request` and never echo submitted values):
+
+| Field | Rule |
+| --- | --- |
+| `displayName` | Optional string. Whitespace is trimmed; 1 to 100 characters after trimming. Never `null` or blank. |
+| `bio` | Optional, nullable string, at most 500 characters. |
+| `avatarUrl` | Optional, nullable string, at most 2048 characters. A non-null value must be a valid `http` or `https` URL without whitespace. |
+| anything else | Rejected (`id`, `createdAt`, `updatedAt`, user or auth fields, ...). |
+
+- The body must contain at least one field; `{}` is rejected.
+- **Omitted fields are preserved**; only supplied fields are written.
+- **`null` clears** `bio` and `avatarUrl` (`{"bio": null}`). `displayName` cannot be cleared.
+- If the profile does not exist yet, `PATCH` creates it with the token's user ID and the supplied fields (one `upsert`, so it is also race-safe).
+- Unexpected database failures return a generic `500`; error details are never returned or logged.
 
 ## Database setup (once)
 
@@ -109,5 +185,6 @@ The e2e tests create rows with random IDs and delete only those rows.
 - `src/config/`: environment file paths and Joi validation (including the public-key check).
 - `src/auth/`: `AuthModule`, `AuthSettings`, `AccessTokenVerifier`, global `AccessTokenGuard`, `@Public()`, `@CurrentUser()` and `AuthenticatedUser`.
 - `src/prisma/`: `PrismaModule` / `PrismaService` (single client, connects on init, disconnects on shutdown).
+- `src/profiles/`: `ProfilesModule`, `ProfilesController`, `ProfilesService` and the Zod DTOs (`dto/`).
 - `src/health/`: `HealthController`.
 - `src/generated/prisma/`: generated client (gitignored).
