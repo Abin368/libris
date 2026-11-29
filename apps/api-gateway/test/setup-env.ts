@@ -5,3 +5,10 @@
 process.env.POSTGRES_HOST ??= 'localhost';
 process.env.POSTGRES_PORT ??= '5435';
 process.env.AUTH_SERVICE_URL ??= 'http://127.0.0.1:3001';
+
+// The proxy tests send many requests to the same endpoints from one address.
+// Raise the rate limits so they never interfere; rate-limit.e2e-spec.ts
+// overrides RateLimitSettings with small limits to test limiting itself.
+process.env.AUTH_RATE_LIMIT_LOGIN_LIMIT ??= '100000';
+process.env.AUTH_RATE_LIMIT_REGISTER_LIMIT ??= '100000';
+process.env.AUTH_RATE_LIMIT_REFRESH_LIMIT ??= '100000';

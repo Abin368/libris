@@ -338,10 +338,11 @@ describe('AuthProxyService', () => {
 
     it('does not leak upstream addresses or error details in messages', async () => {
       const baseUrl = await unusedBaseUrl();
-      const error = await serviceFor(baseUrl)
+      const error = (await serviceFor(baseUrl)
         .forward({ method: 'GET', path: '/auth/me', query: '', headers: {} })
-        .catch((e: unknown) => e as BadGatewayException);
+        .catch((e: unknown) => e)) as BadGatewayException;
 
+      expect(error).toBeInstanceOf(BadGatewayException);
       const serialised = JSON.stringify(error.getResponse());
       expect(serialised).not.toContain('127.0.0.1');
       expect(serialised).not.toContain('ECONNREFUSED');

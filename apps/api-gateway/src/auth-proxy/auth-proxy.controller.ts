@@ -1,7 +1,17 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
-import { Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 
+import { AuthRateLimit } from '../rate-limit/auth-rate-limit.decorator.js';
+import { AuthRateLimitGuard } from '../rate-limit/auth-rate-limit.guard.js';
 import { AuthProxyService } from './auth-proxy.service.js';
 
 /** The part of Fastify's request this controller reads. */
@@ -24,24 +34,31 @@ export interface ProxiedReply {
  * The frontend's `/api/auth/*` endpoints. Each route is declared explicitly and
  * mapped to a fixed auth-service path, so nothing outside this list is ever
  * proxied and no client-supplied path reaches the upstream URL.
+ *
+ * The guard limits only handlers marked `@AuthRateLimit(...)`; logout and me
+ * are deliberately left unmarked so they stay available.
  */
 @Controller('api/auth')
+@UseGuards(AuthRateLimitGuard)
 export class AuthProxyController {
   constructor(
     @Inject(AuthProxyService) private readonly proxy: AuthProxyService,
   ) {}
 
   @Post('register')
+  @AuthRateLimit('register')
   register(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
     return this.forward('/auth/register', req, reply);
   }
 
   @Post('login')
+  @AuthRateLimit('login')
   login(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
     return this.forward('/auth/login', req, reply);
   }
 
   @Post('refresh')
+  @AuthRateLimit('refresh')
   refresh(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
     return this.forward('/auth/refresh', req, reply);
   }

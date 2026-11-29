@@ -1,0 +1,50 @@
+import type { ConfigService } from '@nestjs/config';
+
+import type { EnvironmentVariables } from '../config/env.validation.js';
+import { RateLimitSettings } from './rate-limit.settings.js';
+
+describe('RateLimitSettings', () => {
+  const settingsFor = (overrides: Record<string, unknown> = {}) => {
+    const values: Record<string, unknown> = {
+      AUTH_RATE_LIMIT_LOGIN_LIMIT: 10,
+      AUTH_RATE_LIMIT_LOGIN_WINDOW_MS: 900_000,
+      AUTH_RATE_LIMIT_REGISTER_LIMIT: 5,
+      AUTH_RATE_LIMIT_REGISTER_WINDOW_MS: 3_600_000,
+      AUTH_RATE_LIMIT_REFRESH_LIMIT: 60,
+      AUTH_RATE_LIMIT_REFRESH_WINDOW_MS: 900_000,
+      AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'closed',
+      TRUSTED_PROXIES: '',
+      ...overrides,
+    };
+    const config = {
+      get: (key: string) => values[key],
+    } as unknown as ConfigService<EnvironmentVariables, true>;
+    return new RateLimitSettings(config);
+  };
+
+  it('reads a separate policy for each endpoint', () => {
+    const { policies } = settingsFor();
+
+    expect(policies.login).toEqual({ limit: 10, windowMs: 900_000 });
+    expect(policies.register).toEqual({ limit: 5, windowMs: 3_600_000 });
+    expect(policies.refresh).toEqual({ limit: 60, windowMs: 900_000 });
+  });
+
+  it('has no policy for logout', () => {
+    expect(Object.keys(settingsFor().policies)).not.toContain('logout');
+  });
+
+  it('reads the failure mode and splits the trusted proxies', () => {
+    const settings = settingsFor({
+      AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'open',
+      TRUSTED_PROXIES: '10.0.0.5, 172.16.0.0/12',
+    });
+
+    expect(settings.storeFailureMode).toBe('open');
+    expect(settings.trustedProxies).toEqual(['10.0.0.5', '172.16.0.0/12']);
+  });
+
+  it('trusts no proxy by default', () => {
+    expect(settingsFor().trustedProxies).toEqual([]);
+  });
+});

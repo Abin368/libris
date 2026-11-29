@@ -1,5 +1,7 @@
 import Joi from 'joi';
 
+import { parseTrustedProxies } from '../rate-limit/trusted-proxies.js';
+
 /**
  * Validated environment for the API Gateway. `ConfigService` is typed with
  * this interface so `config.get('PORT', { infer: true })` is a `number`.
@@ -14,7 +16,24 @@ export interface EnvironmentVariables {
   PORT: number;
   AUTH_SERVICE_URL: string;
   AUTH_SERVICE_TIMEOUT_MS: number;
+
+  // Rate limiting of the public auth endpoints (per client IP)
+  AUTH_RATE_LIMIT_LOGIN_LIMIT: number;
+  AUTH_RATE_LIMIT_LOGIN_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_REGISTER_LIMIT: number;
+  AUTH_RATE_LIMIT_REGISTER_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_REFRESH_LIMIT: number;
+  AUTH_RATE_LIMIT_REFRESH_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'open' | 'closed';
+  TRUSTED_PROXIES: string;
 }
+
+const rateLimit = (defaultLimit: number) =>
+  Joi.number().integer().min(1).max(100_000).default(defaultLimit);
+
+// 1 second to 24 hours.
+const rateLimitWindowMs = (defaultMs: number) =>
+  Joi.number().integer().min(1000).max(86_400_000).default(defaultMs);
 
 export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
   NODE_ENV: Joi.string()
@@ -33,4 +52,35 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(100)
     .max(60_000)
     .default(5000),
+
+  // Defaults: 10 logins / 15 min, 5 registrations / hour, 60 refreshes / 15 min.
+  AUTH_RATE_LIMIT_LOGIN_LIMIT: rateLimit(10),
+  AUTH_RATE_LIMIT_LOGIN_WINDOW_MS: rateLimitWindowMs(900_000),
+  AUTH_RATE_LIMIT_REGISTER_LIMIT: rateLimit(5),
+  AUTH_RATE_LIMIT_REGISTER_WINDOW_MS: rateLimitWindowMs(3_600_000),
+  AUTH_RATE_LIMIT_REFRESH_LIMIT: rateLimit(60),
+  AUTH_RATE_LIMIT_REFRESH_WINDOW_MS: rateLimitWindowMs(900_000),
+  // What to do when the rate-limit store itself fails: `closed` answers 503,
+  // `open` lets the request through unlimited.
+  AUTH_RATE_LIMIT_STORE_FAILURE_MODE: Joi.string()
+    .valid('open', 'closed')
+    .default('closed'),
+  // Comma-separated IPs/CIDRs of reverse proxies whose X-Forwarded-For may be
+  // believed. Empty (the default) trusts no proxy.
+  TRUSTED_PROXIES: Joi.string()
+    .allow('')
+    .default('')
+    .custom((value: string, helpers) => {
+      try {
+        parseTrustedProxies(value);
+        return value;
+      } catch (error) {
+        return helpers.error('any.invalid', {
+          reason: error instanceof Error ? error.message : 'invalid entry',
+        });
+      }
+    })
+    .messages({
+      'any.invalid': '{{#label}} is invalid: {{#reason}}',
+    }),
 });

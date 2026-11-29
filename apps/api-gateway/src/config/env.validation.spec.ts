@@ -44,4 +44,82 @@ describe('envValidationSchema', () => {
       ).toBeDefined();
     },
   );
+
+  describe('rate limiting', () => {
+    it('applies sensible defaults', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.AUTH_RATE_LIMIT_LOGIN_LIMIT).toBe(10);
+      expect(value.AUTH_RATE_LIMIT_LOGIN_WINDOW_MS).toBe(900_000);
+      expect(value.AUTH_RATE_LIMIT_REGISTER_LIMIT).toBe(5);
+      expect(value.AUTH_RATE_LIMIT_REGISTER_WINDOW_MS).toBe(3_600_000);
+      expect(value.AUTH_RATE_LIMIT_REFRESH_LIMIT).toBe(60);
+      expect(value.AUTH_RATE_LIMIT_REFRESH_WINDOW_MS).toBe(900_000);
+      expect(value.AUTH_RATE_LIMIT_STORE_FAILURE_MODE).toBe('closed');
+      expect(value.TRUSTED_PROXIES).toBe('');
+    });
+
+    it('coerces numeric strings', () => {
+      const { error, value } = validate({
+        AUTH_RATE_LIMIT_LOGIN_LIMIT: '3',
+        AUTH_RATE_LIMIT_LOGIN_WINDOW_MS: '60000',
+      });
+
+      expect(error).toBeUndefined();
+      expect(value.AUTH_RATE_LIMIT_LOGIN_LIMIT).toBe(3);
+      expect(value.AUTH_RATE_LIMIT_LOGIN_WINDOW_MS).toBe(60_000);
+    });
+
+    it.each(['0', '-1', '1.5', 'abc', '100001'])(
+      'rejects a limit of %s',
+      (limit) => {
+        for (const name of [
+          'AUTH_RATE_LIMIT_LOGIN_LIMIT',
+          'AUTH_RATE_LIMIT_REGISTER_LIMIT',
+          'AUTH_RATE_LIMIT_REFRESH_LIMIT',
+        ]) {
+          expect(validate({ [name]: limit }).error).toBeDefined();
+        }
+      },
+    );
+
+    it.each(['0', '999', '86400001', 'abc'])(
+      'rejects a window of %s ms',
+      (windowMs) => {
+        for (const name of [
+          'AUTH_RATE_LIMIT_LOGIN_WINDOW_MS',
+          'AUTH_RATE_LIMIT_REGISTER_WINDOW_MS',
+          'AUTH_RATE_LIMIT_REFRESH_WINDOW_MS',
+        ]) {
+          expect(validate({ [name]: windowMs }).error).toBeDefined();
+        }
+      },
+    );
+
+    it.each(['open', 'closed'])('accepts failure mode %s', (mode) => {
+      expect(
+        validate({ AUTH_RATE_LIMIT_STORE_FAILURE_MODE: mode }).error,
+      ).toBeUndefined();
+    });
+
+    it('rejects an unknown failure mode', () => {
+      expect(
+        validate({ AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'maybe' }).error,
+      ).toBeDefined();
+    });
+
+    it('accepts explicit proxy addresses and ranges', () => {
+      expect(
+        validate({ TRUSTED_PROXIES: '10.0.0.5, 172.16.0.0/12, ::1' }).error,
+      ).toBeUndefined();
+    });
+
+    it.each(['*', 'true', '1', 'loopback', '0.0.0.0/0', '::/0', '10.0.0.5,*'])(
+      'rejects unrestricted or malformed TRUSTED_PROXIES=%s',
+      (proxies) => {
+        expect(validate({ TRUSTED_PROXIES: proxies }).error).toBeDefined();
+      },
+    );
+  });
 });
