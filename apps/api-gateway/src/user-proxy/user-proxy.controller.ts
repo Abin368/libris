@@ -1,0 +1,64 @@
+import type { IncomingHttpHeaders } from 'node:http';
+
+import { Controller, Get, Inject, Patch, Req, Res } from '@nestjs/common';
+
+import { UserProxyService } from './user-proxy.service.js';
+
+/** The part of Fastify's request this controller reads. */
+export interface UserProxiedRequest {
+  headers: IncomingHttpHeaders;
+  /** Present because the app is created with `rawBody: true`. */
+  rawBody?: Buffer;
+}
+
+/** The part of Fastify's reply this controller writes. */
+export interface UserProxiedReply {
+  status(code: number): UserProxiedReply;
+  headers(values: Record<string, string | string[]>): UserProxiedReply;
+  send(payload?: Buffer): unknown;
+}
+
+/**
+ * The frontend's `/api/users/me` endpoints. Each route is declared explicitly
+ * and mapped to a fixed user-service path, so nothing outside this list is
+ * ever proxied and no client-supplied path reaches the upstream URL.
+ *
+ * The gateway does not authenticate: the user-service verifies the access
+ * token itself. No rate limit is applied (there is no general API policy yet).
+ */
+@Controller('api/users')
+export class UserProxyController {
+  constructor(
+    @Inject(UserProxyService) private readonly proxy: UserProxyService,
+  ) {}
+
+  @Get('me')
+  getMe(@Req() req: UserProxiedRequest, @Res() reply: UserProxiedReply) {
+    return this.forward('GET', req, reply);
+  }
+
+  @Patch('me')
+  updateMe(@Req() req: UserProxiedRequest, @Res() reply: UserProxiedReply) {
+    return this.forward('PATCH', req, reply);
+  }
+
+  // `@Res()` without passthrough, as in the auth proxy: the upstream status is
+  // sent as it is, never replaced by a Nest default.
+  private async forward(
+    method: 'GET' | 'PATCH',
+    req: UserProxiedRequest,
+    reply: UserProxiedReply,
+  ): Promise<void> {
+    const upstream = await this.proxy.forward({
+      method,
+      path: '/profiles/me',
+      headers: req.headers,
+      body: req.rawBody,
+    });
+
+    reply
+      .status(upstream.status)
+      .headers(upstream.headers)
+      .send(upstream.body.length > 0 ? upstream.body : undefined);
+  }
+}

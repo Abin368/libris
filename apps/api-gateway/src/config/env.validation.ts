@@ -16,6 +16,8 @@ export interface EnvironmentVariables {
   PORT: number;
   AUTH_SERVICE_URL: string;
   AUTH_SERVICE_TIMEOUT_MS: number;
+  USER_SERVICE_URL: string;
+  USER_SERVICE_TIMEOUT_MS: number;
 
   // Rate limiting of the public auth endpoints (per client IP)
   AUTH_RATE_LIMIT_LOGIN_LIMIT: number;
@@ -48,6 +50,16 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .required(),
   // Upper bound for one proxied call to the auth-service, in milliseconds.
   AUTH_SERVICE_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(5000),
+
+  USER_SERVICE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
+  // Upper bound for one proxied call to the user-service, in milliseconds.
+  USER_SERVICE_TIMEOUT_MS: Joi.number()
     .integer()
     .min(100)
     .max(60_000)

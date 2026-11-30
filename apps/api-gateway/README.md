@@ -25,6 +25,35 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Routes
+
+The gateway is an HTTP proxy. It does **not** verify JWTs or implement any business logic; each route is declared explicitly and mapped to a fixed upstream path (no wildcard or client-supplied paths are forwarded).
+
+| Gateway route | Upstream |
+| --- | --- |
+| `POST /api/auth/register`, `/login`, `/refresh`, `/logout` | auth-service `POST /auth/...` |
+| `GET /api/auth/me` | auth-service `GET /auth/me` |
+| `GET /api/users/me` | user-service `GET /profiles/me` |
+| `PATCH /api/users/me` | user-service `PATCH /profiles/me` |
+
+Everything else, including any other `/api/users/*` path or method, returns `404` without contacting an upstream.
+
+### User service proxy
+
+| Variable | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `USER_SERVICE_URL` | yes | | `http` or `https` base URL of the user-service, e.g. `http://localhost:3002`. |
+| `USER_SERVICE_TIMEOUT_MS` | no | `5000` | Per-request upstream timeout, 100 to 60000. |
+
+Add both to `apps/api-gateway/.env` (see `.env.example`); `USER_SERVICE_URL` is required, so an existing `.env` must be updated before the gateway starts.
+
+- **Authentication**: the gateway forwards the `Authorization` header and nothing more. The user-service verifies the ES256 access token **independently**; the gateway adds no identity header and trusts none.
+- **Headers forwarded** to the user-service: `authorization`, `content-type`, `accept`, `accept-language`, `user-agent`. Everything else is dropped. In particular **cookies (including the refresh-token cookie) and client identity headers such as `x-user-id` or `x-forwarded-user` are never forwarded**, nor are hop-by-hop headers, `host` or `content-length`.
+- **Request**: the raw `PATCH` body is forwarded byte for byte. The query string is not forwarded (the profile endpoints take none).
+- **Response**: the upstream status, body and headers are returned unchanged, including errors such as `400` and `401` and `Cache-Control: no-store`. Only hop-by-hop and framing headers are removed. Redirects are not followed.
+- **Failures**: upstream timeout returns `504 Gateway Timeout`; an unreachable upstream returns `502 Bad Gateway`. Both use generic messages; tokens, cookies, profile content and upstream addresses are never logged or returned.
+- **Rate limiting**: none is applied to `/api/users/me` yet; the auth login, register and refresh limits do not affect it.
+
 ## Project setup
 
 ```bash

@@ -5,6 +5,7 @@ import { AppService } from './app.service.js';
 import { AuthProxyModule } from './auth-proxy/auth-proxy.module.js';
 import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
+import { UserProxyModule } from './user-proxy/user-proxy.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { envValidationSchema } from './config/env.validation.js';
       validationSchema: envValidationSchema,
     }),
     AuthProxyModule,
+    UserProxyModule,
   ],
   controllers: [AppController],
   providers: [AppService],

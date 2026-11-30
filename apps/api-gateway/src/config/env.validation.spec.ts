@@ -5,6 +5,7 @@ describe('envValidationSchema', () => {
     POSTGRES_HOST: 'localhost',
     POSTGRES_PORT: '5435',
     AUTH_SERVICE_URL: 'http://localhost:3001',
+    USER_SERVICE_URL: 'http://localhost:3002',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -44,6 +45,53 @@ describe('envValidationSchema', () => {
       ).toBeDefined();
     },
   );
+
+  describe('user-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.USER_SERVICE_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('requires USER_SERVICE_URL', () => {
+      expect(validate({ USER_SERVICE_URL: undefined }).error).toBeDefined();
+    });
+
+    it.each(['http://localhost:3002', 'https://users.internal:8443'])(
+      'accepts USER_SERVICE_URL=%s',
+      (url) => {
+        expect(validate({ USER_SERVICE_URL: url }).error).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3002', 'ftp://localhost:3002', 'not a url', ''])(
+      'rejects USER_SERVICE_URL=%j',
+      (url) => {
+        expect(validate({ USER_SERVICE_URL: url }).error).toBeDefined();
+      },
+    );
+
+    it('coerces a numeric USER_SERVICE_TIMEOUT_MS string', () => {
+      expect(
+        validate({ USER_SERVICE_TIMEOUT_MS: '2500' }).value
+          .USER_SERVICE_TIMEOUT_MS,
+      ).toBe(2500);
+    });
+
+    it.each(['100', '60000'])('accepts USER_SERVICE_TIMEOUT_MS=%s', (t) => {
+      expect(validate({ USER_SERVICE_TIMEOUT_MS: t }).error).toBeUndefined();
+    });
+
+    it.each(['0', '99', '60001', 'abc', '1.5'])(
+      'rejects USER_SERVICE_TIMEOUT_MS=%s',
+      (timeout) => {
+        expect(
+          validate({ USER_SERVICE_TIMEOUT_MS: timeout }).error,
+        ).toBeDefined();
+      },
+    );
+  });
 
   describe('rate limiting', () => {
     it('applies sensible defaults', () => {
