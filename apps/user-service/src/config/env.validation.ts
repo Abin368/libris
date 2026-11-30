@@ -28,6 +28,12 @@ export interface EnvironmentVariables {
   OUTBOX_MAX_RETRIES: number;
   OUTBOX_RETRY_BASE_DELAY_MS: number;
   OUTBOX_RETRY_MAX_DELAY_MS: number;
+  OUTBOX_CONNECT_TIMEOUT_MS: number;
+  OUTBOX_PUBLISH_TIMEOUT_MS: number;
+  OUTBOX_RECONNECT_BASE_DELAY_MS: number;
+  OUTBOX_RECONNECT_MAX_DELAY_MS: number;
+  OUTBOX_SHUTDOWN_TIMEOUT_MS: number;
+  RABBITMQ_HEARTBEAT_SEC: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
@@ -94,6 +100,58 @@ const retryMaxNotBelowBase = (value: number, helpers: Joi.CustomHelpers) => {
     .OUTBOX_RETRY_BASE_DELAY_MS;
   if (typeof base === 'number' && value < base) {
     return helpers.error('outbox.retryMaxBelowBase');
+  }
+  return value;
+};
+
+/**
+ * A publish confirmation must time out before the event's lease expires, or
+ * another relay instance could claim and publish an event that is still being
+ * published. Like `retryMaxNotBelowBase` this reads an already converted
+ * sibling value, so `OUTBOX_LEASE_MS` must be declared before this key. If the
+ * lease itself is invalid, its own error is reported and this check is skipped.
+ */
+const publishTimeoutBelowLease = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const lease = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_LEASE_MS;
+  if (typeof lease === 'number' && value >= lease) {
+    return helpers.error('outbox.publishTimeoutNotBelowLease');
+  }
+  return value;
+};
+
+export const DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS = 5000;
+
+const defaultPublishTimeout = (parent: Record<string, unknown>): number => {
+  const lease = parent.OUTBOX_LEASE_MS;
+  return typeof lease === 'number' && lease <= DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS
+    ? lease - 1
+    : DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS;
+};
+
+export const DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS = 30_000;
+
+// Joi does not validate defaults either, and a base above 30000 is allowed, so
+// an unset maximum is raised to the base rather than ending up below it.
+const defaultReconnectMax = (parent: Record<string, unknown>): number => {
+  const base = parent.OUTBOX_RECONNECT_BASE_DELAY_MS;
+  return typeof base === 'number'
+    ? Math.max(DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS, base)
+    : DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS;
+};
+
+/** Same idea as `retryMaxNotBelowBase`, for the broker reconnect backoff. */
+const reconnectMaxNotBelowBase = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_RECONNECT_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('outbox.reconnectMaxBelowBase');
   }
   return value;
 };
@@ -218,4 +276,46 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
       'outbox.retryMaxBelowBase':
         '{{#label}} must be greater than or equal to OUTBOX_RETRY_BASE_DELAY_MS',
     }),
+
+  // Broker connection and publishing behaviour of the outbox publisher. All are
+  // optional and have safe defaults, so existing .env files need no change.
+  OUTBOX_CONNECT_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(5000),
+  // Declared after OUTBOX_LEASE_MS (see `publishTimeoutBelowLease`). Joi does
+  // not validate defaults, so the default is derived here: 5000, except that it
+  // is kept below a (minimum-sized) lease instead of silently violating the rule.
+  OUTBOX_PUBLISH_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(500)
+    .max(60_000)
+    .default(defaultPublishTimeout)
+    .custom(publishTimeoutBelowLease)
+    .messages({
+      'outbox.publishTimeoutNotBelowLease':
+        '{{#label}} must be less than OUTBOX_LEASE_MS',
+    }),
+  OUTBOX_RECONNECT_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_RECONNECT_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(300_000)
+    .default(defaultReconnectMax)
+    .custom(reconnectMaxNotBelowBase)
+    .messages({
+      'outbox.reconnectMaxBelowBase':
+        '{{#label}} must be greater than or equal to OUTBOX_RECONNECT_BASE_DELAY_MS',
+    }),
+  OUTBOX_SHUTDOWN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(10_000),
+  RABBITMQ_HEARTBEAT_SEC: Joi.number().integer().min(5).max(300).default(30),
 });

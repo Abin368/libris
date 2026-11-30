@@ -44,6 +44,12 @@ Variables are read from real environment variables first, then `apps/user-servic
 | `OUTBOX_MAX_RETRIES` | no | `10` | 1 to 100 |
 | `OUTBOX_RETRY_BASE_DELAY_MS` | no | `1000` | 100 to 60000 |
 | `OUTBOX_RETRY_MAX_DELAY_MS` | no | `60000` | 1000 to 3600000; must be at least `OUTBOX_RETRY_BASE_DELAY_MS` |
+| `OUTBOX_CONNECT_TIMEOUT_MS` | no | `5000` | 1000 to 60000 |
+| `OUTBOX_PUBLISH_TIMEOUT_MS` | no | `5000` | 500 to 60000; must be less than `OUTBOX_LEASE_MS` (when unset it is lowered to `OUTBOX_LEASE_MS - 1` for a lease of 5000) |
+| `OUTBOX_RECONNECT_BASE_DELAY_MS` | no | `1000` | 100 to 60000 |
+| `OUTBOX_RECONNECT_MAX_DELAY_MS` | no | `30000` | 1000 to 300000; must be at least `OUTBOX_RECONNECT_BASE_DELAY_MS` (when unset it is raised to the base if that is higher) |
+| `OUTBOX_SHUTDOWN_TIMEOUT_MS` | no | `10000` | 1000 to 60000 |
+| `RABBITMQ_HEARTBEAT_SEC` | no | `30` | 5 to 300 |
 
 The `OUTBOX_*` and `RABBITMQ_*` settings are validated now but nothing uses them yet: the outbox and the publisher arrive in later tasks.
 

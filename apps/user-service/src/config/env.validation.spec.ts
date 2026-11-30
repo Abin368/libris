@@ -388,7 +388,9 @@ describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
     });
 
     it('rejects a value that is not a boolean', () => {
-      expect(validate({ OUTBOX_PUBLISHER_ENABLED: 'maybe' }).error).toBeDefined();
+      expect(
+        validate({ OUTBOX_PUBLISHER_ENABLED: 'maybe' }).error,
+      ).toBeDefined();
     });
   });
 
@@ -481,6 +483,245 @@ describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
       });
 
       expect(error).toBeDefined();
+    });
+  });
+});
+
+describe('envValidationSchema (publisher connection and publishing settings)', () => {
+  it('applies the defaults', () => {
+    const { error, value } = validate();
+
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      OUTBOX_CONNECT_TIMEOUT_MS: 5000,
+      OUTBOX_PUBLISH_TIMEOUT_MS: 5000,
+      OUTBOX_RECONNECT_BASE_DELAY_MS: 1000,
+      OUTBOX_RECONNECT_MAX_DELAY_MS: 30_000,
+      OUTBOX_SHUTDOWN_TIMEOUT_MS: 10_000,
+      RABBITMQ_HEARTBEAT_SEC: 30,
+    });
+  });
+
+  it('applies the defaults and still needs no RabbitMQ URL when the publisher is disabled', () => {
+    const { error, value } = validate({
+      OUTBOX_PUBLISHER_ENABLED: false,
+      RABBITMQ_URL: undefined,
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.OUTBOX_PUBLISH_TIMEOUT_MS).toBe(5000);
+    expect(value.RABBITMQ_HEARTBEAT_SEC).toBe(30);
+    expect(value.RABBITMQ_URL).toBeUndefined();
+  });
+
+  it('keeps the existing defaults unchanged', () => {
+    const { value } = validate();
+
+    expect(value).toMatchObject({
+      OUTBOX_POLL_INTERVAL_MS: 1000,
+      OUTBOX_BATCH_SIZE: 50,
+      OUTBOX_LEASE_MS: 30_000,
+      OUTBOX_MAX_RETRIES: 10,
+      OUTBOX_RETRY_BASE_DELAY_MS: 1000,
+      OUTBOX_RETRY_MAX_DELAY_MS: 60_000,
+    });
+  });
+
+  it('converts values given as strings', () => {
+    const { error, value } = validate({
+      OUTBOX_CONNECT_TIMEOUT_MS: '2000',
+      OUTBOX_PUBLISH_TIMEOUT_MS: '1500',
+      OUTBOX_RECONNECT_BASE_DELAY_MS: '200',
+      OUTBOX_RECONNECT_MAX_DELAY_MS: '4000',
+      OUTBOX_SHUTDOWN_TIMEOUT_MS: '3000',
+      RABBITMQ_HEARTBEAT_SEC: '15',
+    });
+
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      OUTBOX_CONNECT_TIMEOUT_MS: 2000,
+      OUTBOX_PUBLISH_TIMEOUT_MS: 1500,
+      OUTBOX_RECONNECT_BASE_DELAY_MS: 200,
+      OUTBOX_RECONNECT_MAX_DELAY_MS: 4000,
+      OUTBOX_SHUTDOWN_TIMEOUT_MS: 3000,
+      RABBITMQ_HEARTBEAT_SEC: 15,
+    });
+  });
+
+  describe.each([
+    ['OUTBOX_CONNECT_TIMEOUT_MS', 1000, 60_000],
+    ['OUTBOX_PUBLISH_TIMEOUT_MS', 500, 60_000],
+    ['OUTBOX_RECONNECT_BASE_DELAY_MS', 100, 60_000],
+    ['OUTBOX_RECONNECT_MAX_DELAY_MS', 1000, 300_000],
+    ['OUTBOX_SHUTDOWN_TIMEOUT_MS', 1000, 60_000],
+    ['RABBITMQ_HEARTBEAT_SEC', 5, 300],
+  ] as const)('%s range', (name, min, max) => {
+    // A lease above every publish timeout and a reconnect maximum above every
+    // reconnect base, so only the range under test can fail.
+    const base = {
+      OUTBOX_LEASE_MS: 600_000,
+      OUTBOX_RECONNECT_MAX_DELAY_MS: 300_000,
+    };
+
+    it(`accepts the minimum (${min}) and the maximum (${max})`, () => {
+      expect(validate({ ...base, [name]: min }).error).toBeUndefined();
+      expect(validate({ ...base, [name]: max }).error).toBeUndefined();
+    });
+
+    it.each([
+      ['below the minimum', min - 1],
+      ['above the maximum', max + 1],
+      ['zero', 0],
+      ['negative', -1],
+      ['not an integer', min + 0.5],
+      ['not a number', 'abc'],
+    ])('rejects a value %s', (_label, bad) => {
+      const { error } = validate({ ...base, [name]: bad });
+
+      expect(error).toBeDefined();
+      expect(error?.message).toContain(name);
+    });
+  });
+
+  describe('OUTBOX_PUBLISH_TIMEOUT_MS versus OUTBOX_LEASE_MS', () => {
+    it('must be strictly less than the lease', () => {
+      const { error } = validate({
+        OUTBOX_LEASE_MS: 10_000,
+        OUTBOX_PUBLISH_TIMEOUT_MS: 10_000,
+      });
+
+      expect(error?.message).toBe(
+        '"OUTBOX_PUBLISH_TIMEOUT_MS" must be less than OUTBOX_LEASE_MS',
+      );
+    });
+
+    it('rejects a publish timeout above the lease', () => {
+      expect(
+        validate({
+          OUTBOX_LEASE_MS: 6000,
+          OUTBOX_PUBLISH_TIMEOUT_MS: 7000,
+        }).error,
+      ).toBeDefined();
+    });
+
+    it('accepts a publish timeout one millisecond below the lease', () => {
+      const { error, value } = validate({
+        OUTBOX_LEASE_MS: 10_000,
+        OUTBOX_PUBLISH_TIMEOUT_MS: 9999,
+      });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_PUBLISH_TIMEOUT_MS).toBe(9999);
+    });
+
+    it('compares against the default lease when none is configured', () => {
+      expect(
+        validate({ OUTBOX_PUBLISH_TIMEOUT_MS: 29_999 }).error,
+      ).toBeUndefined();
+      expect(
+        validate({ OUTBOX_PUBLISH_TIMEOUT_MS: 30_000 }).error,
+      ).toBeDefined();
+    });
+
+    it('compares string values numerically', () => {
+      expect(
+        validate({
+          OUTBOX_LEASE_MS: '10000',
+          OUTBOX_PUBLISH_TIMEOUT_MS: '9000',
+        }).error,
+      ).toBeUndefined();
+    });
+
+    it('keeps the default valid for the smallest lease instead of violating the rule', () => {
+      const { error, value } = validate({ OUTBOX_LEASE_MS: 5000 });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_PUBLISH_TIMEOUT_MS).toBe(4999);
+    });
+
+    it('still rejects an explicit publish timeout equal to the smallest lease', () => {
+      expect(
+        validate({ OUTBOX_LEASE_MS: 5000, OUTBOX_PUBLISH_TIMEOUT_MS: 5000 })
+          .error,
+      ).toBeDefined();
+    });
+
+    it('reports only the lease error when the lease itself is invalid', () => {
+      const { error } = validate({ OUTBOX_LEASE_MS: 'abc' });
+
+      expect(error?.message).toContain('"OUTBOX_LEASE_MS"');
+      expect(error?.message).not.toContain('OUTBOX_PUBLISH_TIMEOUT_MS');
+    });
+  });
+
+  describe('reconnect delay ordering', () => {
+    it('rejects a maximum below the base', () => {
+      const { error } = validate({
+        OUTBOX_RECONNECT_BASE_DELAY_MS: 5000,
+        OUTBOX_RECONNECT_MAX_DELAY_MS: 4000,
+      });
+
+      expect(error?.message).toBe(
+        '"OUTBOX_RECONNECT_MAX_DELAY_MS" must be greater than or equal to OUTBOX_RECONNECT_BASE_DELAY_MS',
+      );
+    });
+
+    it('accepts a maximum equal to the base', () => {
+      const { error } = validate({
+        OUTBOX_RECONNECT_BASE_DELAY_MS: 5000,
+        OUTBOX_RECONNECT_MAX_DELAY_MS: 5000,
+      });
+
+      expect(error).toBeUndefined();
+    });
+
+    it('derives an unset maximum from a base above the default maximum', () => {
+      expect(
+        validate({ OUTBOX_RECONNECT_BASE_DELAY_MS: 30_000 }).error,
+      ).toBeUndefined();
+      // An unset maximum is raised to the base instead of ending up below it.
+      const raised = validate({ OUTBOX_RECONNECT_BASE_DELAY_MS: 40_000 });
+      expect(raised.error).toBeUndefined();
+      expect(raised.value.OUTBOX_RECONNECT_MAX_DELAY_MS).toBe(40_000);
+      expect(
+        validate({
+          OUTBOX_RECONNECT_BASE_DELAY_MS: 40_000,
+          OUTBOX_RECONNECT_MAX_DELAY_MS: 39_000,
+        }).error,
+      ).toBeDefined();
+      expect(
+        validate({
+          OUTBOX_RECONNECT_BASE_DELAY_MS: 40_000,
+          OUTBOX_RECONNECT_MAX_DELAY_MS: 40_000,
+        }).error,
+      ).toBeUndefined();
+    });
+
+    it('keeps the range check when the maximum is also below the base', () => {
+      expect(
+        validate({
+          OUTBOX_RECONNECT_BASE_DELAY_MS: 500,
+          OUTBOX_RECONNECT_MAX_DELAY_MS: 400,
+        }).error,
+      ).toBeDefined();
+    });
+  });
+
+  describe('secret safety', () => {
+    it('never echoes the RabbitMQ URL or credentials when a new setting is invalid', () => {
+      const { error } = validate({
+        RABBITMQ_URL: 'amqp://admin:supersecretpw@localhost:5672',
+        OUTBOX_CONNECT_TIMEOUT_MS: 1,
+        OUTBOX_PUBLISH_TIMEOUT_MS: 'abc',
+        OUTBOX_RECONNECT_BASE_DELAY_MS: 70_000,
+        OUTBOX_SHUTDOWN_TIMEOUT_MS: 0,
+        RABBITMQ_HEARTBEAT_SEC: 1000,
+      });
+
+      expect(error).toBeDefined();
+      expect(error?.message).not.toContain('supersecretpw');
+      expect(error?.message).not.toContain('admin');
+      expect(error?.message).not.toContain('amqp://');
     });
   });
 });
