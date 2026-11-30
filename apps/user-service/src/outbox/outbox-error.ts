@@ -28,7 +28,7 @@ export const OUTBOX_LAST_ERROR_MAX_LENGTH = 64;
 
 const ERROR_CODE_SET: ReadonlySet<string> = new Set(OUTBOX_ERROR_CODES);
 
-const isOutboxErrorCode = (value: unknown): value is OutboxErrorCode =>
+export const isOutboxErrorCode = (value: unknown): value is OutboxErrorCode =>
   typeof value === 'string' && ERROR_CODE_SET.has(value);
 
 /**
