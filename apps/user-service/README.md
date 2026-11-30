@@ -12,7 +12,8 @@ Currently it contains the foundation (configuration, the database, a health endp
 
 ## What it owns
 
-- The `user_profiles` table (`UserProfile`): `id`, `displayName`, `bio`, `avatarUrl`, `createdAt`, `updatedAt`.
+- The `user_profiles` table (`UserProfile`): `id`, `displayName`, `bio`, `avatarUrl`, `profileVersion` (starts at 0), `createdAt`, `updatedAt`.
+- The `outbox_events` table (`OutboxEvent`): the Transactional Outbox. It has no relation to `user_profiles`. Nothing writes to or publishes from it yet.
 - `UserProfile.id` **is the user's ID in the Auth Service**. It is supplied by the caller and has no default, and there is no foreign key because the two services use different databases.
 
 ## What it does not own
@@ -34,6 +35,17 @@ Variables are read from real environment variables first, then `apps/user-servic
 | `JWT_AUDIENCE` | no | `libris-api` | Required `aud` claim. Must match the Auth Service. |
 | `PORT` | no | `3002` | |
 | `NODE_ENV` | no | `development` | `development`, `test` or `production` |
+| `OUTBOX_PUBLISHER_ENABLED` | no | `true` | `false` turns the outbox publisher off, and `RABBITMQ_URL` is then not required (the e2e tests do this). |
+| `RABBITMQ_URL` | when the publisher is enabled | | `amqp://` or `amqps://` URL with a host. Validated at startup; never logged or echoed in errors. |
+| `RABBITMQ_EXCHANGE` | no | `libris.events` | |
+| `OUTBOX_POLL_INTERVAL_MS` | no | `1000` | 100 to 60000 |
+| `OUTBOX_BATCH_SIZE` | no | `50` | 1 to 500 |
+| `OUTBOX_LEASE_MS` | no | `30000` | 5000 to 600000 |
+| `OUTBOX_MAX_RETRIES` | no | `10` | 1 to 100 |
+| `OUTBOX_RETRY_BASE_DELAY_MS` | no | `1000` | 100 to 60000 |
+| `OUTBOX_RETRY_MAX_DELAY_MS` | no | `60000` | 1000 to 3600000; must be at least `OUTBOX_RETRY_BASE_DELAY_MS` |
+
+The `OUTBOX_*` and `RABBITMQ_*` settings are validated now but nothing uses them yet: the outbox and the publisher arrive in later tasks.
 
 Copy `.env.example` to `.env` (in this directory, or put `USER_DATABASE_URL` in the root `.env` next to `AUTH_DATABASE_URL`) and use the same user and password as the root `POSTGRES_*` values. Never commit real credentials.
 
@@ -156,7 +168,7 @@ pnpm run prisma:migrate:deploy   # apply pending migrations (non-destructive)
 pnpm run prisma:migrate:dev      # create a new migration while developing
 ```
 
-Do not use `prisma db push` or `prisma migrate reset` here. Migrations: `20261129153000_init_user_schema` creates `user_profiles` with length limits and a CHECK that a `displayName` is not blank.
+Do not use `prisma db push` or `prisma migrate reset` here. Migrations: `20261129153000_init_user_schema` creates `user_profiles` with length limits and a CHECK that a `displayName` is not blank. `20261130153000_add_outbox_events` adds `user_profiles.profile_version` (`INTEGER NOT NULL DEFAULT 0`), the `outbox_event_status` enum and the `outbox_events` table, with CHECK constraints (`retry_count >= 0`, `event_version >= 1`, `published_at` set only when `status = 'PUBLISHED'`) and a partial index on `(next_retry_at, created_at, id)` for `PENDING` rows.
 
 ## Run
 

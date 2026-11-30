@@ -7,18 +7,23 @@ import {
 import {
   DEFAULT_JWT_AUDIENCE,
   DEFAULT_JWT_ISSUER,
+  DEFAULT_RABBITMQ_EXCHANGE,
   envValidationSchema,
   normalizePemKey,
 } from './env.validation.js';
 
 const URL_VALUE = 'postgresql://user:pw@localhost:5435/user_db?schema=public';
+const RABBITMQ_URL_VALUE = 'amqp://user:rabbitpw@localhost:5672';
 const { publicKeyPem: PUBLIC_KEY } = generateTestKeyPair();
 
+// The publisher is enabled by default, so a valid configuration includes the
+// RabbitMQ URL. Tests for other settings need not care about it.
 const validate = (overrides: Record<string, unknown> = {}) =>
   envValidationSchema.validate(
     {
       USER_DATABASE_URL: URL_VALUE,
       JWT_ACCESS_PUBLIC_KEY: PUBLIC_KEY,
+      RABBITMQ_URL: RABBITMQ_URL_VALUE,
       ...overrides,
     },
     // The same options @nestjs/config uses: shared root .env variables are allowed.
@@ -228,5 +233,254 @@ describe('envValidationSchema (JWT verification settings)', () => {
     const keys = Object.keys(envValidationSchema.describe().keys ?? {});
 
     expect(keys.filter((key) => /PRIVATE|SECRET/i.test(key))).toEqual([]);
+  });
+});
+
+describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
+  describe('defaults', () => {
+    it('enables the publisher and applies every default', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value).toMatchObject({
+        OUTBOX_PUBLISHER_ENABLED: true,
+        RABBITMQ_EXCHANGE: 'libris.events',
+        OUTBOX_POLL_INTERVAL_MS: 1000,
+        OUTBOX_BATCH_SIZE: 50,
+        OUTBOX_LEASE_MS: 30_000,
+        OUTBOX_MAX_RETRIES: 10,
+        OUTBOX_RETRY_BASE_DELAY_MS: 1000,
+        OUTBOX_RETRY_MAX_DELAY_MS: 60_000,
+      });
+      expect(DEFAULT_RABBITMQ_EXCHANGE).toBe('libris.events');
+    });
+
+    it('converts numeric and boolean values given as strings', () => {
+      const { error, value } = validate({
+        OUTBOX_PUBLISHER_ENABLED: 'true',
+        OUTBOX_POLL_INTERVAL_MS: '250',
+        OUTBOX_BATCH_SIZE: '10',
+        RABBITMQ_EXCHANGE: ' custom.events ',
+      });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_PUBLISHER_ENABLED).toBe(true);
+      expect(value.OUTBOX_POLL_INTERVAL_MS).toBe(250);
+      expect(value.OUTBOX_BATCH_SIZE).toBe(10);
+      expect(value.RABBITMQ_EXCHANGE).toBe('custom.events');
+    });
+  });
+
+  describe('RABBITMQ_URL', () => {
+    it.each([
+      'amqp://user:pw@localhost:5672',
+      'amqps://user:pw@broker.example.com:5671/vhost',
+      'amqp://localhost',
+    ])('accepts the valid URL %s', (url) => {
+      const { error, value } = validate({ RABBITMQ_URL: url });
+
+      expect(error).toBeUndefined();
+      expect(value.RABBITMQ_URL).toBe(url);
+    });
+
+    it('is required when the publisher is enabled (the default)', () => {
+      const { error } = validate({ RABBITMQ_URL: undefined });
+
+      expect(error?.message).toContain('"RABBITMQ_URL" is required');
+    });
+
+    it('is required when the publisher is explicitly enabled', () => {
+      const { error } = validate({
+        OUTBOX_PUBLISHER_ENABLED: 'true',
+        RABBITMQ_URL: undefined,
+      });
+
+      expect(error?.message).toContain('"RABBITMQ_URL" is required');
+    });
+
+    it('rejects an empty value when the publisher is enabled', () => {
+      expect(validate({ RABBITMQ_URL: '' }).error).toBeDefined();
+    });
+
+    it.each([undefined, ''])(
+      'may be missing or empty (%j) when the publisher is disabled',
+      (url) => {
+        const { error, value } = validate({
+          OUTBOX_PUBLISHER_ENABLED: false,
+          RABBITMQ_URL: url,
+        });
+
+        expect(error).toBeUndefined();
+        expect(value.OUTBOX_PUBLISHER_ENABLED).toBe(false);
+      },
+    );
+
+    it.each([
+      'not a url',
+      'http://user:pw@localhost:5672',
+      'https://user:pw@localhost:5672',
+      'rabbitmq://user:pw@localhost:5672',
+      'postgresql://user:pw@localhost:5435/user_db',
+      'amqp://',
+      'localhost:5672',
+    ])('rejects the invalid URL %s without echoing it', (url) => {
+      const { error } = validate({ RABBITMQ_URL: url });
+
+      expect(error?.message).toBe(
+        '"RABBITMQ_URL" must be an amqp:// or amqps:// connection URL with a host',
+      );
+    });
+
+    it('still checks a supplied value when the publisher is disabled', () => {
+      const { error } = validate({
+        OUTBOX_PUBLISHER_ENABLED: false,
+        RABBITMQ_URL: 'http://user:pw@localhost:5672',
+      });
+
+      expect(error?.message).toContain('amqp:// or amqps://');
+      expect(error?.message).not.toContain('pw@');
+    });
+
+    it('never echoes credentials in validation errors', () => {
+      for (const url of [
+        'http://admin:supersecretpw@localhost:5672',
+        'amqp://admin:supersecretpw@',
+        'admin:supersecretpw@localhost',
+      ]) {
+        const { error } = validate({ RABBITMQ_URL: url });
+
+        expect(error).toBeDefined();
+        expect(error?.message).not.toContain('supersecretpw');
+        expect(error?.message).not.toContain('admin');
+      }
+    });
+  });
+
+  describe('publisher disabled (e.g. NODE_ENV=test)', () => {
+    it.each([false, 'false'])(
+      'needs no RabbitMQ configuration when OUTBOX_PUBLISHER_ENABLED=%j',
+      (enabled) => {
+        const { error, value } = envValidationSchema.validate(
+          {
+            NODE_ENV: 'test',
+            USER_DATABASE_URL: URL_VALUE,
+            JWT_ACCESS_PUBLIC_KEY: PUBLIC_KEY,
+            OUTBOX_PUBLISHER_ENABLED: enabled,
+          },
+          { abortEarly: false, allowUnknown: true },
+        );
+
+        expect(error).toBeUndefined();
+        expect(value.NODE_ENV).toBe('test');
+        expect(value.OUTBOX_PUBLISHER_ENABLED).toBe(false);
+        expect(value.RABBITMQ_URL).toBeUndefined();
+      },
+    );
+
+    it('still applies the other defaults', () => {
+      const { value } = validate({
+        OUTBOX_PUBLISHER_ENABLED: false,
+        RABBITMQ_URL: undefined,
+      });
+
+      expect(value.RABBITMQ_EXCHANGE).toBe('libris.events');
+      expect(value.OUTBOX_BATCH_SIZE).toBe(50);
+    });
+
+    it('rejects a value that is not a boolean', () => {
+      expect(validate({ OUTBOX_PUBLISHER_ENABLED: 'maybe' }).error).toBeDefined();
+    });
+  });
+
+  describe('RABBITMQ_EXCHANGE', () => {
+    it.each(['', '   ', 'a'.repeat(129)])('rejects %j', (exchange) => {
+      expect(validate({ RABBITMQ_EXCHANGE: exchange }).error).toBeDefined();
+    });
+
+    it('accepts 128 characters', () => {
+      expect(
+        validate({ RABBITMQ_EXCHANGE: 'a'.repeat(128) }).error,
+      ).toBeUndefined();
+    });
+  });
+
+  describe.each([
+    ['OUTBOX_POLL_INTERVAL_MS', 100, 60_000],
+    ['OUTBOX_BATCH_SIZE', 1, 500],
+    ['OUTBOX_LEASE_MS', 5000, 600_000],
+    ['OUTBOX_MAX_RETRIES', 1, 100],
+    ['OUTBOX_RETRY_BASE_DELAY_MS', 100, 60_000],
+    ['OUTBOX_RETRY_MAX_DELAY_MS', 1000, 3_600_000],
+  ] as const)('%s range', (name, min, max) => {
+    it(`accepts the minimum (${min}) and the maximum (${max})`, () => {
+      expect(validate({ [name]: min }).error).toBeUndefined();
+      expect(validate({ [name]: max }).error).toBeUndefined();
+    });
+
+    it.each([
+      ['below the minimum', min - 1],
+      ['above the maximum', max + 1],
+      ['zero', 0],
+      ['negative', -1],
+      ['not an integer', min + 0.5],
+      ['not a number', 'abc'],
+    ])('rejects a value %s', (_label, bad) => {
+      const { error } = validate({ [name]: bad });
+
+      expect(error).toBeDefined();
+      expect(error?.message).toContain(name);
+    });
+  });
+
+  describe('retry delay ordering', () => {
+    it('rejects a maximum delay below the base delay', () => {
+      const { error } = validate({
+        OUTBOX_RETRY_BASE_DELAY_MS: 5000,
+        OUTBOX_RETRY_MAX_DELAY_MS: 4000,
+      });
+
+      expect(error?.message).toBe(
+        '"OUTBOX_RETRY_MAX_DELAY_MS" must be greater than or equal to OUTBOX_RETRY_BASE_DELAY_MS',
+      );
+    });
+
+    it('accepts the largest base together with the default maximum', () => {
+      const { error, value } = validate({
+        OUTBOX_RETRY_BASE_DELAY_MS: 60_000,
+      });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_RETRY_MAX_DELAY_MS).toBe(60_000);
+    });
+
+    it('accepts a maximum equal to the base', () => {
+      const { error, value } = validate({
+        OUTBOX_RETRY_BASE_DELAY_MS: 5000,
+        OUTBOX_RETRY_MAX_DELAY_MS: 5000,
+      });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_RETRY_MAX_DELAY_MS).toBe(5000);
+    });
+
+    it('accepts a maximum above the base, also given as strings', () => {
+      const { error, value } = validate({
+        OUTBOX_RETRY_BASE_DELAY_MS: '2000',
+        OUTBOX_RETRY_MAX_DELAY_MS: '120000',
+      });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_RETRY_BASE_DELAY_MS).toBe(2000);
+      expect(value.OUTBOX_RETRY_MAX_DELAY_MS).toBe(120_000);
+    });
+
+    it('keeps the range check when the maximum is also below the base', () => {
+      const { error } = validate({
+        OUTBOX_RETRY_BASE_DELAY_MS: 500,
+        OUTBOX_RETRY_MAX_DELAY_MS: 400,
+      });
+
+      expect(error).toBeDefined();
+    });
   });
 });

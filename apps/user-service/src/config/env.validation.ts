@@ -16,16 +16,30 @@ export interface EnvironmentVariables {
   JWT_ACCESS_PUBLIC_KEY: string;
   JWT_ISSUER: string;
   JWT_AUDIENCE: string;
+
+  // Transactional outbox publisher (RabbitMQ)
+  OUTBOX_PUBLISHER_ENABLED: boolean;
+  /** Required when `OUTBOX_PUBLISHER_ENABLED` is true; may be absent otherwise. */
+  RABBITMQ_URL?: string;
+  RABBITMQ_EXCHANGE: string;
+  OUTBOX_POLL_INTERVAL_MS: number;
+  OUTBOX_BATCH_SIZE: number;
+  OUTBOX_LEASE_MS: number;
+  OUTBOX_MAX_RETRIES: number;
+  OUTBOX_RETRY_BASE_DELAY_MS: number;
+  OUTBOX_RETRY_MAX_DELAY_MS: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
+export const DEFAULT_RABBITMQ_EXCHANGE = 'libris.events';
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
   /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----$/;
 
 const POSTGRES_PROTOCOLS = ['postgres:', 'postgresql:'];
+const AMQP_PROTOCOLS = ['amqp:', 'amqps:'];
 
 /**
  * Validates the shape of a PostgreSQL connection URL without ever echoing it:
@@ -47,6 +61,39 @@ const postgresUrl = (value: string, helpers: Joi.CustomHelpers) => {
     !hasDatabase
   ) {
     return helpers.error('any.invalid');
+  }
+  return value;
+};
+
+/**
+ * Validates the shape of an AMQP connection URL (`amqp://` or `amqps://` with
+ * a host) without ever echoing it: like the database URL it normally contains
+ * credentials, so failures use a fixed message and never include the value.
+ */
+const amqpUrl = (value: string, helpers: Joi.CustomHelpers) => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return helpers.error('any.invalid');
+  }
+
+  if (!AMQP_PROTOCOLS.includes(url.protocol) || !url.hostname) {
+    return helpers.error('any.invalid');
+  }
+  return value;
+};
+
+/**
+ * The retry delay grows from the base up to the maximum, so a maximum below
+ * the base makes no sense. Both values are already converted to numbers here:
+ * Joi validates the base first because this key refers to it.
+ */
+const retryMaxNotBelowBase = (value: number, helpers: Joi.CustomHelpers) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_RETRY_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('outbox.retryMaxBelowBase');
   }
   return value;
 };
@@ -117,4 +164,58 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(1)
     .max(255)
     .default(DEFAULT_JWT_AUDIENCE),
+
+  // `false` (typically in tests) turns the publisher off, and with it the need
+  // for any RabbitMQ configuration. Joi converts 'true' / 'false' strings.
+  OUTBOX_PUBLISHER_ENABLED: Joi.boolean().default(true),
+
+  // Required only while the publisher is enabled. When it is disabled the URL
+  // may be absent or empty (e.g. `RABBITMQ_URL=` in a .env file); a non-empty
+  // value is still checked. The message never includes the value.
+  RABBITMQ_URL: Joi.string()
+    .custom(amqpUrl)
+    .when('OUTBOX_PUBLISHER_ENABLED', {
+      is: true,
+      // Joi's own `when` option, not a thenable object.
+      // oxlint-disable-next-line unicorn/no-thenable
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(''),
+    })
+    .messages({
+      'any.invalid':
+        '{{#label}} must be an amqp:// or amqps:// connection URL with a host',
+    }),
+  RABBITMQ_EXCHANGE: Joi.string()
+    .trim()
+    .min(1)
+    .max(128)
+    .default(DEFAULT_RABBITMQ_EXCHANGE),
+  OUTBOX_POLL_INTERVAL_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(50),
+  OUTBOX_LEASE_MS: Joi.number()
+    .integer()
+    .min(5000)
+    .max(600_000)
+    .default(30_000),
+  OUTBOX_MAX_RETRIES: Joi.number().integer().min(1).max(100).default(10),
+  OUTBOX_RETRY_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_RETRY_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(3_600_000)
+    .default(60_000)
+    // Not a second `.min()`, which would replace the range check above.
+    .custom(retryMaxNotBelowBase)
+    .messages({
+      'outbox.retryMaxBelowBase':
+        '{{#label}} must be greater than or equal to OUTBOX_RETRY_BASE_DELAY_MS',
+    }),
 });

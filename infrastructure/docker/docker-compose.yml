@@ -21,6 +21,35 @@ services:
       retries: 5
       start_period: 10s
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: libris-rabbitmq
+    # RabbitMQ keeps its data in a directory named after the node, and the node
+    # name is derived from the hostname. A fixed hostname makes a re-created
+    # container find the data already in the volume instead of starting empty.
+    hostname: libris-rabbitmq
+    restart: unless-stopped
+    environment:
+      # Only applied the first time the volume is initialised (see the README).
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER is required (set it in the root .env)}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS is required (set it in the root .env)}
+    ports:
+      # Bound to loopback only so the broker and its UI are never reachable from the network.
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - libris_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      # The broker application is running and has no resource alarm (memory or
+      # disk) that would make it block publishers.
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
 volumes:
   libris_postgres_data:
     name: libris_postgres_data
+  libris_rabbitmq_data:
+    name: libris_rabbitmq_data

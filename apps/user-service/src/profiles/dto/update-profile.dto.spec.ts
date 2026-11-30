@@ -71,6 +71,7 @@ describe('updateProfileSchema', () => {
       'id',
       'createdAt',
       'updatedAt',
+      'profileVersion',
       'userId',
       'sub',
       'email',

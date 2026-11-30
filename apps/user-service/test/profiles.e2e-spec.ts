@@ -8,7 +8,9 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from './../src/app.module.js';
+import { OutboxWriterService } from './../src/outbox/outbox-writer.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import type { UserProfileUpdatedV1Payload } from './../src/profiles/events/user-profile-updated.event.js';
 import { e2eKeys } from './support/e2e-keys.js';
 import { generateTestKeyPair, signTestToken } from './support/jwt-test-keys.js';
 
@@ -64,6 +66,9 @@ describe('Profiles (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.outboxEvent.deleteMany({
+      where: { aggregateId: { in: createdIds } },
+    });
     await prisma.userProfile.deleteMany({ where: { id: { in: createdIds } } });
     await app.close();
   });
@@ -453,6 +458,434 @@ describe('Profiles (e2e)', () => {
 
       expect(response.status).toBe(401);
       expect(await rowCount(victim)).toBe(0);
+    });
+  });
+
+  describe('transactional outbox events (UserProfileUpdated.v1)', () => {
+    const outboxFor = (userId: string) =>
+      prisma.outboxEvent.findMany({
+        where: { aggregateId: userId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+    const storedProfile = (userId: string) =>
+      prisma.userProfile.findUnique({ where: { id: userId } });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('creates one PENDING event with the full profile snapshot on a meaningful update', async () => {
+      const userId = newUserId();
+      await getMe(userId);
+      expect(await outboxFor(userId)).toHaveLength(0);
+
+      const response = await patchMe(userId, {
+        displayName: 'Reader One',
+        bio: 'I like books.',
+        avatarUrl: 'https://cdn.example.com/avatars/1.png',
+      });
+
+      expect(response.status).toBe(200);
+      const profileRow = await storedProfile(userId);
+      expect(profileRow?.profileVersion).toBe(1);
+
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(1);
+      const [event] = events;
+      expect(event.status).toBe('PENDING');
+      expect(event.retryCount).toBe(0);
+      expect(event.publishedAt).toBeNull();
+      expect(event.lockedAt).toBeNull();
+      expect(event.lockedBy).toBeNull();
+      expect(event.lastError).toBeNull();
+      expect(event.aggregateType).toBe('UserProfile');
+      expect(event.aggregateId).toBe(userId);
+      expect(event.eventType).toBe('UserProfileUpdated.v1');
+      expect(event.eventVersion).toBe(1);
+
+      const payload = event.payload as unknown as UserProfileUpdatedV1Payload;
+      expect(payload).toStrictEqual({
+        eventId: event.id,
+        eventType: 'UserProfileUpdated.v1',
+        eventVersion: 1,
+        occurredAt: event.createdAt.toISOString(),
+        producer: 'user-service',
+        aggregateType: 'UserProfile',
+        aggregateId: userId,
+        userId,
+        profileVersion: 1,
+        changedFields: ['displayName', 'bio', 'avatarUrl'],
+        created: false,
+        profile: {
+          displayName: 'Reader One',
+          bio: 'I like books.',
+          avatarUrl: 'https://cdn.example.com/avatars/1.png',
+          createdAt: response.body.createdAt,
+          updatedAt: response.body.updatedAt,
+        },
+      });
+    });
+
+    it('records only genuinely changed fields in changedFields while snapshotting all fields', async () => {
+      const userId = newUserId();
+      await patchMe(userId, {
+        displayName: 'Stable Name',
+        bio: 'Old Bio',
+        avatarUrl: 'https://example.com/keep.png',
+      });
+
+      const updated = await patchMe(userId, {
+        displayName: 'Stable Name',
+        bio: 'New Bio',
+      });
+
+      expect(updated.status).toBe(200);
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(2);
+
+      const secondPayload = events[1]
+        .payload as unknown as UserProfileUpdatedV1Payload;
+      expect(secondPayload.profileVersion).toBe(2);
+      expect(secondPayload.created).toBe(false);
+      expect(secondPayload.changedFields).toEqual(['bio']);
+      expect(secondPayload.profile).toStrictEqual({
+        displayName: 'Stable Name',
+        bio: 'New Bio',
+        avatarUrl: 'https://example.com/keep.png',
+        createdAt: updated.body.createdAt,
+        updatedAt: updated.body.updatedAt,
+      });
+    });
+
+    it('increments profileVersion once per meaningful update', async () => {
+      const userId = newUserId();
+
+      await patchMe(userId, { displayName: 'V1' }).expect(200);
+      await patchMe(userId, { bio: 'V2' }).expect(200);
+      await patchMe(userId, {
+        avatarUrl: 'https://example.com/v3.png',
+      }).expect(200);
+
+      expect((await storedProfile(userId))?.profileVersion).toBe(3);
+
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(3);
+      expect(
+        events.map(
+          (e) =>
+            (e.payload as unknown as UserProfileUpdatedV1Payload)
+              .profileVersion,
+        ),
+      ).toEqual([1, 2, 3]);
+    });
+
+    it('creates no additional event and leaves profileVersion and updatedAt unchanged on repeated PATCH', async () => {
+      const userId = newUserId();
+      const first = await patchMe(userId, {
+        displayName: 'Idempotent',
+        bio: 'Unchanged',
+      });
+      expect(first.status).toBe(200);
+
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      const second = await patchMe(userId, {
+        displayName: 'Idempotent',
+        bio: 'Unchanged',
+      });
+      const third = await patchMe(userId, { avatarUrl: null });
+
+      expect(second.status).toBe(200);
+      expect(second.body).toEqual(first.body);
+      expect(third.status).toBe(200);
+      expect(third.body).toEqual(first.body);
+      expect((await storedProfile(userId))?.profileVersion).toBe(1);
+      expect(await outboxFor(userId)).toHaveLength(1);
+    });
+
+    it('creates version 1 and one event with created: true for a missing profile with meaningful values', async () => {
+      const userId = newUserId();
+
+      const response = await patchMe(userId, {
+        displayName: 'Abin',
+        bio: null,
+      });
+
+      expect(response.status).toBe(200);
+      expect((await storedProfile(userId))?.profileVersion).toBe(1);
+
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(1);
+      const payload = events[0]
+        .payload as unknown as UserProfileUpdatedV1Payload;
+      expect(payload).toMatchObject({
+        eventId: events[0].id,
+        eventType: 'UserProfileUpdated.v1',
+        eventVersion: 1,
+        userId,
+        aggregateId: userId,
+        profileVersion: 1,
+        changedFields: ['displayName'],
+        created: true,
+        profile: {
+          displayName: 'Abin',
+          bio: null,
+          avatarUrl: null,
+          createdAt: response.body.createdAt,
+          updatedAt: response.body.updatedAt,
+        },
+      });
+    });
+
+    it('creates an empty profile at version 0 with no event for a missing profile given null-only values', async () => {
+      const userId = newUserId();
+
+      const response = await patchMe(userId, {
+        bio: null,
+        avatarUrl: null,
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({
+        id: userId,
+        displayName: null,
+        bio: null,
+        avatarUrl: null,
+      });
+      const stored = await storedProfile(userId);
+      expect(stored).not.toBeNull();
+      expect(stored?.profileVersion).toBe(0);
+      expect(await outboxFor(userId)).toHaveLength(0);
+    });
+
+    it('creates no event when GET lazily creates or reads a profile', async () => {
+      const userId = newUserId();
+
+      const firstBatch = await Promise.all(
+        Array.from({ length: 5 }, () => getMe(userId)),
+      );
+      for (const response of firstBatch) {
+        expect(response.status).toBe(200);
+      }
+      await getMe(userId).expect(200);
+
+      expect((await storedProfile(userId))?.profileVersion).toBe(0);
+      expect(await outboxFor(userId)).toHaveLength(0);
+    });
+
+    it('rolls back an existing profile update in PostgreSQL when outbox insertion fails', async () => {
+      const userId = newUserId();
+      const before = await patchMe(userId, { displayName: 'Committed Name' });
+      expect(before.status).toBe(200);
+
+      const outboxWriter = app.get(OutboxWriterService);
+      vi.spyOn(outboxWriter, 'enqueue').mockImplementationOnce((tx) =>
+        // Violates `outbox_events_event_version_positive_check` inside Postgres.
+        tx.outboxEvent.create({
+          data: {
+            aggregateType: 'UserProfile',
+            aggregateId: userId,
+            eventType: 'UserProfileUpdated.v1',
+            eventVersion: 0,
+            payload: {},
+          },
+          select: { id: true },
+        }),
+      );
+
+      const failed = await patchMe(userId, {
+        displayName: 'Rolled Back Name',
+        bio: 'Rolled Back Bio',
+      });
+
+      expect(failed.status).toBe(500);
+      expect(failed.text).not.toContain('Rolled Back Name');
+
+      const afterRow = await storedProfile(userId);
+      expect(afterRow?.displayName).toBe('Committed Name');
+      expect(afterRow?.bio).toBeNull();
+      expect(afterRow?.profileVersion).toBe(1);
+      expect(afterRow?.updatedAt.toISOString()).toBe(before.body.updatedAt);
+      expect(await outboxFor(userId)).toHaveLength(1);
+    });
+
+    it('rolls back initial profile creation in PostgreSQL when outbox insertion fails', async () => {
+      const userId = newUserId();
+      const outboxWriter = app.get(OutboxWriterService);
+      vi.spyOn(outboxWriter, 'enqueue').mockImplementationOnce((tx) =>
+        tx.outboxEvent.create({
+          data: {
+            aggregateType: 'UserProfile',
+            aggregateId: userId,
+            eventType: 'UserProfileUpdated.v1',
+            eventVersion: 0,
+            payload: {},
+          },
+          select: { id: true },
+        }),
+      );
+
+      const failed = await patchMe(userId, { displayName: 'Should Not Exist' });
+
+      expect(failed.status).toBe(500);
+      expect(await rowCount(userId)).toBe(0);
+      expect(await outboxFor(userId)).toHaveLength(0);
+    });
+
+    it('serializes concurrent updates on an existing profile without duplicate versions or lost changes', async () => {
+      const userId = newUserId();
+      await patchMe(userId, { displayName: 'Initial' }).expect(200);
+
+      const disjointResponses = await Promise.all([
+        patchMe(userId, { displayName: 'Concurrent Name' }),
+        patchMe(userId, { bio: 'Concurrent Bio' }),
+        patchMe(userId, { avatarUrl: 'https://example.com/concurrent.png' }),
+      ]);
+      for (const res of disjointResponses) {
+        expect(res.status).toBe(200);
+      }
+
+      const afterDisjoint = await storedProfile(userId);
+      expect(afterDisjoint).toMatchObject({
+        displayName: 'Concurrent Name',
+        bio: 'Concurrent Bio',
+        avatarUrl: 'https://example.com/concurrent.png',
+        profileVersion: 4,
+      });
+
+      // Follow up with a burst of 8 concurrent updates on the same field.
+      const burstResponses = await Promise.all(
+        Array.from({ length: 8 }, (_v, i) =>
+          patchMe(userId, { bio: `Revision ${i + 1}` }),
+        ),
+      );
+      for (const res of burstResponses) {
+        expect(res.status).toBe(200);
+      }
+
+      const finalRow = await storedProfile(userId);
+      expect(finalRow?.profileVersion).toBe(12);
+
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(12);
+      const payloads = events.map(
+        (e) => e.payload as unknown as UserProfileUpdatedV1Payload,
+      );
+      const versions = payloads
+        .map((p) => p.profileVersion)
+        .sort((a, b) => a - b);
+      expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+      const latestEvent = payloads.find((p) => p.profileVersion === 12);
+      expect(latestEvent?.profile).toMatchObject({
+        displayName: finalRow?.displayName,
+        bio: finalRow?.bio,
+        avatarUrl: finalRow?.avatarUrl,
+      });
+    });
+
+    it('avoids duplicate creation events and preserves changes on concurrent first-time PATCH requests', async () => {
+      const userId = newUserId();
+
+      const responses = await Promise.all([
+        patchMe(userId, { displayName: 'Abin' }),
+        patchMe(userId, { displayName: 'Abin' }),
+        patchMe(userId, { bio: 'Distributed systems' }),
+        patchMe(userId, { avatarUrl: 'https://example.com/avatar.png' }),
+      ]);
+
+      for (const response of responses) {
+        expect(response.status).toBe(200);
+      }
+
+      const finalRow = await storedProfile(userId);
+      expect(finalRow).toMatchObject({
+        id: userId,
+        displayName: 'Abin',
+        bio: 'Distributed systems',
+        avatarUrl: 'https://example.com/avatar.png',
+        profileVersion: 3,
+      });
+
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(3);
+      const payloads = events.map(
+        (e) => e.payload as unknown as UserProfileUpdatedV1Payload,
+      );
+
+      const creationEvents = payloads.filter((p) => p.created);
+      expect(creationEvents).toHaveLength(1);
+      expect(creationEvents[0].profileVersion).toBe(1);
+
+      const versions = payloads
+        .map((p) => p.profileVersion)
+        .sort((a, b) => a - b);
+      expect(versions).toEqual([1, 2, 3]);
+    });
+
+    it('stores no authentication secrets in the payload and logs no profile contents', async () => {
+      const userId = newUserId();
+      const rawJwt = signTestToken(e2eKeys.privateKey, { subject: userId });
+      const loggedChunks: string[] = [];
+
+      for (const stream of [process.stdout, process.stderr]) {
+        const original = stream.write.bind(stream);
+        vi.spyOn(stream, 'write').mockImplementation(((
+          chunk: unknown,
+          ...rest: unknown[]
+        ) => {
+          loggedChunks.push(String(chunk));
+          return (original as (...args: unknown[]) => boolean)(chunk, ...rest);
+        }) as typeof stream.write);
+      }
+
+      const response = await http()
+        .patch('/profiles/me')
+        .set('Authorization', `Bearer ${rawJwt}`)
+        .send({
+          displayName: 'DistinctiveName98765',
+          bio: 'DistinctiveBio98765',
+        });
+
+      expect(response.status).toBe(200);
+
+      const events = await outboxFor(userId);
+      expect(events).toHaveLength(1);
+      const payload = events[0]
+        .payload as unknown as UserProfileUpdatedV1Payload;
+
+      expect(Object.keys(payload).sort()).toEqual([
+        'aggregateId',
+        'aggregateType',
+        'changedFields',
+        'created',
+        'eventId',
+        'eventType',
+        'eventVersion',
+        'occurredAt',
+        'producer',
+        'profile',
+        'profileVersion',
+        'userId',
+      ]);
+      expect(Object.keys(payload.profile).sort()).toEqual([
+        'avatarUrl',
+        'bio',
+        'createdAt',
+        'displayName',
+        'updatedAt',
+      ]);
+
+      const serializedPayload = JSON.stringify(payload);
+      expect(serializedPayload).not.toContain(rawJwt);
+      expect(serializedPayload).not.toMatch(
+        /password|secret|token|bearer|authorization|cookie|private|public_key/i,
+      );
+
+      const combinedLogs = loggedChunks.join('');
+      expect(combinedLogs).not.toContain(rawJwt);
+      expect(combinedLogs).not.toContain('DistinctiveName98765');
+      expect(combinedLogs).not.toContain('DistinctiveBio98765');
+      expect(combinedLogs).not.toContain(events[0].id);
     });
   });
 });

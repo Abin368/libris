@@ -1,69 +1,278 @@
 import { InternalServerErrorException, Logger } from '@nestjs/common';
 
+import { Prisma } from '../generated/prisma/client.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { UserProfileUpdatedV1Payload } from './events/user-profile-updated.event.js';
 import { ProfilesService } from './profiles.service.js';
 
 const USER_ID = '0192f5a0-0000-7000-8000-000000000001';
 const OTHER_USER_ID = '0192f5a0-0000-7000-8000-000000000002';
 
-interface Row {
+interface StoredRow {
   id: string;
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  profileVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
 
+interface StoredOutboxRow {
+  id: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  eventVersion: number;
+  payload: UserProfileUpdatedV1Payload;
+  createdAt: Date;
+  nextRetryAt: Date;
+}
+
 interface UpsertArgs {
   where: { id: string };
-  create: Partial<Row> & { id: string };
-  update: Partial<Row>;
+  create: Partial<StoredRow> & { id: string };
+  update: Partial<StoredRow>;
   select: Record<string, true>;
 }
 
-/**
- * An in-memory stand-in for `userProfile.upsert` that behaves like the real
- * atomic `INSERT ... ON CONFLICT`: the check and the write cannot interleave,
- * even when callers run concurrently.
- */
-function createFakePrisma(initial: Row[] = []) {
-  const rows = new Map(initial.map((row) => [row.id, row]));
-  const upsert = vi.fn(async (args: UpsertArgs): Promise<Row> => {
-    await Promise.resolve(); // yield, so concurrent callers interleave
-    const existing = rows.get(args.where.id);
-    if (existing) {
-      const updated = { ...existing, ...args.update };
-      if (Object.keys(args.update).length > 0) {
-        updated.updatedAt = new Date('2026-02-02T00:00:00.000Z');
-      }
-      rows.set(existing.id, updated);
-      return updated;
+interface UpdateArgs {
+  where: { id: string };
+  data: Partial<StoredRow>;
+  select: Record<string, true>;
+}
+
+interface OutboxCreateArgs {
+  data: StoredOutboxRow;
+  select: { id: true };
+}
+
+function projectSelected<T extends object>(
+  row: T,
+  select: Record<string, true>,
+): Partial<T> {
+  const projected: Record<string, unknown> = {};
+  for (const key of Object.keys(select)) {
+    if (select[key]) {
+      projected[key] = (row as Record<string, unknown>)[key];
     }
-    const now = new Date('2026-01-01T00:00:00.000Z');
-    const created: Row = {
+  }
+  return projected as Partial<T>;
+}
+
+/**
+ * In-memory stand-in for Prisma that models:
+ * - `userProfile.upsert` (used by `getOrCreate`)
+ * - Interactive `$transaction` with rollback on thrown errors
+ * - Per-row locking for `SELECT ... FOR UPDATE` and `INSERT ... ON CONFLICT ("id") DO NOTHING`
+ * - `tx.userProfile.update` and `tx.outboxEvent.create`
+ */
+function createFakePrisma(
+  initial: StoredRow[] = [],
+  options: {
+    failUpdate?: Error;
+    failOutboxCreate?: Error;
+  } = {},
+) {
+  const rows = new Map<string, StoredRow>(
+    initial.map((row) => [row.id, { ...row }]),
+  );
+  const outboxRows: StoredOutboxRow[] = [];
+  const rowLocks = new Map<string, Promise<void>>();
+  let tick = 0;
+
+  const nextTimestamp = () =>
+    new Date(Date.UTC(2026, 10, 30, 10, 0, 0, ++tick * 10));
+
+  const upsert = vi.fn(async (args: UpsertArgs) => {
+    await Promise.resolve();
+    const id = args.where.id;
+    while (rowLocks.has(id)) {
+      await rowLocks.get(id);
+    }
+    const existing = rows.get(id);
+    if (existing) {
+      const updated: StoredRow = { ...existing, ...args.update };
+      if (Object.keys(args.update).length > 0) {
+        updated.updatedAt = nextTimestamp();
+      }
+      rows.set(id, updated);
+      return projectSelected(updated, args.select);
+    }
+    const now = nextTimestamp();
+    const created: StoredRow = {
       displayName: null,
       bio: null,
       avatarUrl: null,
+      profileVersion: 0,
       createdAt: now,
       updatedAt: now,
       ...args.create,
     };
-    rows.set(created.id, created);
-    return created;
+    rows.set(id, created);
+    return projectSelected(created, args.select);
   });
+
+  const txUpdate = vi.fn();
+  const txOutboxCreate = vi.fn();
+  const txQueryRaw = vi.fn();
+
+  const $transaction = vi.fn(
+    async <T>(callback: (tx: unknown) => Promise<T>): Promise<T> => {
+      const stagedRows = new Map<string, StoredRow>();
+      const stagedOutbox: StoredOutboxRow[] = [];
+      const heldIds = new Set<string>();
+      let releaseLocks!: () => void;
+      const lockBarrier = new Promise<void>((resolve) => {
+        releaseLocks = resolve;
+      });
+
+      const readCurrent = (id: string): StoredRow | undefined =>
+        stagedRows.get(id) ?? rows.get(id);
+
+      const acquireLockIfUnlocked = async (id: string) => {
+        while (!heldIds.has(id) && rowLocks.has(id)) {
+          await rowLocks.get(id);
+        }
+        if (!heldIds.has(id)) {
+          heldIds.add(id);
+          rowLocks.set(id, lockBarrier);
+        }
+      };
+
+      const tx = {
+        $queryRaw: async (
+          strings: TemplateStringsArray,
+          ...values: unknown[]
+        ) => {
+          const sql = strings.join('?');
+          txQueryRaw(sql, values);
+          await Promise.resolve();
+
+          if (/SELECT[\s\S]*FROM "user_profiles"[\s\S]*FOR UPDATE/.test(sql)) {
+            const id = values[0] as string;
+            while (!heldIds.has(id) && rowLocks.has(id)) {
+              await rowLocks.get(id);
+            }
+            const current = readCurrent(id);
+            if (!current) {
+              return [];
+            }
+            if (!heldIds.has(id)) {
+              heldIds.add(id);
+              rowLocks.set(id, lockBarrier);
+            }
+            return [{ ...current }];
+          }
+
+          if (
+            /INSERT INTO "user_profiles"[\s\S]*ON CONFLICT \("id"\) DO NOTHING/.test(
+              sql,
+            )
+          ) {
+            if (options.failUpdate) {
+              throw options.failUpdate;
+            }
+            const id = values[0] as string;
+            await acquireLockIfUnlocked(id);
+            if (readCurrent(id)) {
+              return [];
+            }
+            const created: StoredRow = {
+              id,
+              displayName: (values[1] as string | null) ?? null,
+              bio: (values[2] as string | null) ?? null,
+              avatarUrl: (values[3] as string | null) ?? null,
+              profileVersion: values[4] as number,
+              createdAt: values[5] as Date,
+              updatedAt: values[6] as Date,
+            };
+            stagedRows.set(id, created);
+            return [{ ...created }];
+          }
+
+          throw new Error(`Unexpected raw SQL in test: ${sql}`);
+        },
+        userProfile: {
+          update: async (args: UpdateArgs) => {
+            txUpdate(args);
+            await Promise.resolve();
+            if (options.failUpdate) {
+              throw options.failUpdate;
+            }
+            const current = readCurrent(args.where.id);
+            if (!current) {
+              throw new Error('Record to update not found');
+            }
+            const updated: StoredRow = {
+              ...current,
+              ...args.data,
+              updatedAt: nextTimestamp(),
+            };
+            stagedRows.set(updated.id, updated);
+            return projectSelected(updated, args.select);
+          },
+        },
+        outboxEvent: {
+          create: async (args: OutboxCreateArgs) => {
+            txOutboxCreate(args);
+            await Promise.resolve();
+            if (options.failOutboxCreate) {
+              throw options.failOutboxCreate;
+            }
+            stagedOutbox.push({
+              ...args.data,
+              payload: structuredClone(args.data.payload),
+            });
+            return { id: args.data.id };
+          },
+        },
+      };
+
+      try {
+        const result = await callback(tx);
+        for (const [id, row] of stagedRows) {
+          rows.set(id, row);
+        }
+        outboxRows.push(...stagedOutbox);
+        return result;
+      } finally {
+        for (const id of heldIds) {
+          rowLocks.delete(id);
+        }
+        releaseLocks();
+      }
+    },
+  );
+
+  const prisma = {
+    userProfile: { upsert },
+    $transaction,
+  } as unknown as PrismaService;
+
+  const createService = () =>
+    new ProfilesService(prisma, new OutboxWriterService());
+
   return {
     rows,
+    outboxRows,
     upsert,
-    prisma: { userProfile: { upsert } } as unknown as PrismaService,
+    $transaction,
+    txUpdate,
+    txOutboxCreate,
+    txQueryRaw,
+    prisma,
+    createService,
   };
 }
 
-const existingRow = (overrides: Partial<Row> = {}): Row => ({
+const existingRow = (overrides: Partial<StoredRow> = {}): StoredRow => ({
   id: USER_ID,
   displayName: 'Reader',
   bio: 'Hello',
   avatarUrl: 'https://example.com/a.png',
+  profileVersion: 1,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   ...overrides,
@@ -71,20 +280,28 @@ const existingRow = (overrides: Partial<Row> = {}): Row => ({
 
 describe('ProfilesService', () => {
   describe('getOrCreate', () => {
-    it('returns an existing profile unchanged', async () => {
+    it('returns an existing profile unchanged and emits no outbox event', async () => {
       const row = existingRow();
-      const { prisma, upsert } = createFakePrisma([row]);
+      const { createService, upsert, outboxRows } = createFakePrisma([row]);
 
-      const profile = await new ProfilesService(prisma).getOrCreate(USER_ID);
+      const profile = await createService().getOrCreate(USER_ID);
 
-      expect(profile).toEqual(row);
+      expect(profile).toEqual({
+        id: row.id,
+        displayName: row.displayName,
+        bio: row.bio,
+        avatarUrl: row.avatarUrl,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      });
       expect(upsert.mock.calls[0][0].update).toEqual({});
+      expect(outboxRows).toHaveLength(0);
     });
 
-    it('creates an empty profile with the authenticated UUID when missing', async () => {
-      const { prisma, rows } = createFakePrisma();
+    it('creates an empty profile at version 0 without an outbox event when missing', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
 
-      const profile = await new ProfilesService(prisma).getOrCreate(USER_ID);
+      const profile = await createService().getOrCreate(USER_ID);
 
       expect(profile).toMatchObject({
         id: USER_ID,
@@ -92,15 +309,17 @@ describe('ProfilesService', () => {
         bio: null,
         avatarUrl: null,
       });
+      expect(profile).not.toHaveProperty('profileVersion');
       expect(profile.createdAt).toBeInstanceOf(Date);
       expect(profile.updatedAt).toBeInstanceOf(Date);
-      expect([...rows.keys()]).toEqual([USER_ID]);
+      expect(rows.get(USER_ID)?.profileVersion).toBe(0);
+      expect(outboxRows).toHaveLength(0);
     });
 
     it('scopes the operation by the given user ID and selects explicit fields', async () => {
-      const { prisma, upsert } = createFakePrisma();
+      const { createService, upsert } = createFakePrisma();
 
-      await new ProfilesService(prisma).getOrCreate(USER_ID);
+      await createService().getOrCreate(USER_ID);
 
       expect(upsert).toHaveBeenCalledWith({
         where: { id: USER_ID },
@@ -117,17 +336,17 @@ describe('ProfilesService', () => {
       });
     });
 
-    it('does not create duplicates for concurrent first requests', async () => {
-      const { prisma, rows, upsert } = createFakePrisma();
-      const service = new ProfilesService(prisma);
+    it('does not create duplicates or events for concurrent first GET requests', async () => {
+      const { createService, rows, upsert, outboxRows } = createFakePrisma();
+      const service = createService();
 
       const results = await Promise.all(
         Array.from({ length: 10 }, () => service.getOrCreate(USER_ID)),
       );
 
-      // Each request is a single atomic upsert: no separate find-then-create.
       expect(upsert).toHaveBeenCalledTimes(10);
       expect(rows.size).toBe(1);
+      expect(outboxRows).toHaveLength(0);
       for (const result of results) {
         expect(result.id).toBe(USER_ID);
         expect(result.createdAt).toEqual(results[0].createdAt);
@@ -135,8 +354,8 @@ describe('ProfilesService', () => {
     });
 
     it('keeps different users in different profiles', async () => {
-      const { prisma, rows } = createFakePrisma();
-      const service = new ProfilesService(prisma);
+      const { createService, rows } = createFakePrisma();
+      const service = createService();
 
       await Promise.all([
         service.getOrCreate(USER_ID),
@@ -145,75 +364,221 @@ describe('ProfilesService', () => {
 
       expect([...rows.keys()].sort()).toEqual([USER_ID, OTHER_USER_ID]);
     });
+
+    it('recovers cleanly via findUniqueOrThrow when concurrent upsert hits P2002', async () => {
+      const stored = existingRow({ profileVersion: 0 });
+      const p2002 = new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed',
+        { code: 'P2002', clientVersion: '7.10.1' },
+      );
+      const upsert = vi.fn().mockRejectedValueOnce(p2002);
+      const findUniqueOrThrow = vi.fn().mockResolvedValueOnce({
+        id: stored.id,
+        displayName: stored.displayName,
+        bio: stored.bio,
+        avatarUrl: stored.avatarUrl,
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+      });
+      const service = new ProfilesService(
+        {
+          userProfile: { upsert, findUniqueOrThrow },
+        } as unknown as PrismaService,
+        new OutboxWriterService(),
+      );
+
+      const profile = await service.getOrCreate(USER_ID);
+
+      expect(profile.id).toBe(USER_ID);
+      expect(findUniqueOrThrow).toHaveBeenCalledExactlyOnceWith({
+        where: { id: USER_ID },
+        select: {
+          id: true,
+          displayName: true,
+          bio: true,
+          avatarUrl: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    });
   });
 
   describe('update', () => {
-    it('updates displayName and preserves the other fields', async () => {
-      const row = existingRow();
-      const { prisma, upsert } = createFakePrisma([row]);
+    it('updates displayName, preserves other fields, increments profileVersion and writes one event', async () => {
+      const row = existingRow({ profileVersion: 2 });
+      const { createService, rows, outboxRows, txUpdate } = createFakePrisma([
+        row,
+      ]);
 
-      const profile = await new ProfilesService(prisma).update(USER_ID, {
+      const profile = await createService().update(USER_ID, {
         displayName: 'New Name',
       });
 
-      expect(upsert.mock.calls[0][0].update).toStrictEqual({
-        displayName: 'New Name',
+      expect(txUpdate).toHaveBeenCalledExactlyOnceWith({
+        where: { id: USER_ID },
+        data: { displayName: 'New Name', profileVersion: 3 },
+        select: {
+          id: true,
+          displayName: true,
+          bio: true,
+          avatarUrl: true,
+          createdAt: true,
+          updatedAt: true,
+          profileVersion: true,
+        },
       });
-      expect(profile).toMatchObject({
+      expect(profile).toStrictEqual({
+        id: USER_ID,
         displayName: 'New Name',
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        createdAt: row.createdAt,
+        updatedAt: profile.updatedAt,
+      });
+      expect(rows.get(USER_ID)?.profileVersion).toBe(3);
+
+      expect(outboxRows).toHaveLength(1);
+      const [event] = outboxRows;
+      expect(event.aggregateType).toBe('UserProfile');
+      expect(event.aggregateId).toBe(USER_ID);
+      expect(event.eventType).toBe('UserProfileUpdated.v1');
+      expect(event.eventVersion).toBe(1);
+      expect(event.payload).toStrictEqual({
+        eventId: event.id,
+        eventType: 'UserProfileUpdated.v1',
+        eventVersion: 1,
+        occurredAt: event.createdAt.toISOString(),
+        producer: 'user-service',
+        aggregateType: 'UserProfile',
+        aggregateId: USER_ID,
+        userId: USER_ID,
+        profileVersion: 3,
+        changedFields: ['displayName'],
+        created: false,
+        profile: {
+          displayName: 'New Name',
+          bio: row.bio,
+          avatarUrl: row.avatarUrl,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: profile.updatedAt.toISOString(),
+        },
       });
     });
 
-    it('updates bio and avatarUrl', async () => {
-      const { prisma } = createFakePrisma([existingRow()]);
+    it('updates only genuinely changed fields and records only those in changedFields', async () => {
+      const row = existingRow({
+        displayName: 'Same Name',
+        bio: 'Old bio',
+        avatarUrl: 'https://example.com/same.png',
+        profileVersion: 1,
+      });
+      const { createService, txUpdate, outboxRows } = createFakePrisma([row]);
 
-      const profile = await new ProfilesService(prisma).update(USER_ID, {
-        bio: 'New bio',
-        avatarUrl: 'https://example.com/new.png',
+      const profile = await createService().update(USER_ID, {
+        displayName: 'Same Name',
+        bio: 'Updated bio',
+        avatarUrl: 'https://example.com/same.png',
       });
 
+      expect(txUpdate.mock.calls[0][0].data).toStrictEqual({
+        bio: 'Updated bio',
+        profileVersion: 2,
+      });
+      expect(profile.bio).toBe('Updated bio');
+      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows[0].payload.changedFields).toEqual(['bio']);
+      expect(outboxRows[0].payload.created).toBe(false);
+    });
+
+    it('treats an existing profile update with no effective changes as a no-op', async () => {
+      const row = existingRow({ profileVersion: 4 });
+      const { createService, rows, outboxRows, txUpdate } = createFakePrisma([
+        row,
+      ]);
+
+      const profile = await createService().update(USER_ID, {
+        displayName: row.displayName ?? undefined,
+        bio: row.bio,
+      });
+
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(outboxRows).toHaveLength(0);
+      expect(rows.get(USER_ID)?.profileVersion).toBe(4);
+      expect(rows.get(USER_ID)?.updatedAt).toEqual(row.updatedAt);
+      expect(profile).toStrictEqual({
+        id: row.id,
+        displayName: row.displayName,
+        bio: row.bio,
+        avatarUrl: row.avatarUrl,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      });
+    });
+
+    it('emits no second event when the exact same PATCH is repeated', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma([
+        existingRow({ profileVersion: 1 }),
+      ]);
+      const service = createService();
+
+      const first = await service.update(USER_ID, { bio: 'Updated once' });
+      const second = await service.update(USER_ID, { bio: 'Updated once' });
+
+      expect(outboxRows).toHaveLength(1);
+      expect(rows.get(USER_ID)?.profileVersion).toBe(2);
+      expect(second).toStrictEqual(first);
+    });
+
+    it('increments profileVersion once per meaningful sequential update', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
+      const service = createService();
+
+      await service.update(USER_ID, { displayName: 'Step 1' });
+      await service.update(USER_ID, { bio: 'Step 2' });
+      await service.update(USER_ID, {
+        avatarUrl: 'https://example.com/step3.png',
+      });
+
+      expect(rows.get(USER_ID)?.profileVersion).toBe(3);
+      expect(outboxRows.map((e) => e.payload.profileVersion)).toEqual([
+        1, 2, 3,
+      ]);
+      expect(outboxRows.map((e) => e.payload.created)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    it('clears bio and avatarUrl when given null on an existing profile with non-null values', async () => {
+      const { createService, txUpdate, outboxRows } = createFakePrisma([
+        existingRow(),
+      ]);
+
+      const profile = await createService().update(USER_ID, {
+        bio: null,
+        avatarUrl: null,
+      });
+
+      expect(txUpdate.mock.calls[0][0].data).toStrictEqual({
+        bio: null,
+        avatarUrl: null,
+        profileVersion: 2,
+      });
       expect(profile).toMatchObject({
         displayName: 'Reader',
-        bio: 'New bio',
-        avatarUrl: 'https://example.com/new.png',
-      });
-    });
-
-    it('clears bio and avatarUrl when given null', async () => {
-      const { prisma, upsert } = createFakePrisma([existingRow()]);
-
-      const profile = await new ProfilesService(prisma).update(USER_ID, {
         bio: null,
         avatarUrl: null,
       });
-
-      expect(upsert.mock.calls[0][0].update).toStrictEqual({
-        bio: null,
-        avatarUrl: null,
-      });
-      expect(profile).toMatchObject({
-        displayName: 'Reader',
-        bio: null,
-        avatarUrl: null,
-      });
+      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows[0].payload.changedFields).toEqual(['bio', 'avatarUrl']);
     });
 
-    it('never sends omitted fields to the database', async () => {
-      const { prisma, upsert } = createFakePrisma([existingRow()]);
+    it('creates a missing profile with meaningful values at version 1 and emits created: true', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
 
-      await new ProfilesService(prisma).update(USER_ID, { bio: 'Only bio' });
-
-      const args = upsert.mock.calls[0][0];
-      expect(args.update).toStrictEqual({ bio: 'Only bio' });
-      expect(args.create).toStrictEqual({ id: USER_ID, bio: 'Only bio' });
-    });
-
-    it('creates a missing profile with the authenticated UUID and the changes', async () => {
-      const { prisma, rows } = createFakePrisma();
-
-      const profile = await new ProfilesService(prisma).update(USER_ID, {
+      const profile = await createService().update(USER_ID, {
         displayName: 'First Name',
         bio: null,
       });
@@ -224,44 +589,164 @@ describe('ProfilesService', () => {
         bio: null,
         avatarUrl: null,
       });
+      expect(rows.get(USER_ID)?.profileVersion).toBe(1);
+      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows[0].payload).toMatchObject({
+        eventType: 'UserProfileUpdated.v1',
+        eventVersion: 1,
+        userId: USER_ID,
+        aggregateId: USER_ID,
+        profileVersion: 1,
+        changedFields: ['displayName'],
+        created: true,
+        profile: {
+          displayName: 'First Name',
+          bio: null,
+          avatarUrl: null,
+        },
+      });
+    });
+
+    it('creates a missing profile with null-only values at version 0 without inserting an event', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
+
+      const profile = await createService().update(USER_ID, {
+        bio: null,
+        avatarUrl: null,
+      });
+
+      expect(profile).toMatchObject({
+        id: USER_ID,
+        displayName: null,
+        bio: null,
+        avatarUrl: null,
+      });
       expect(rows.size).toBe(1);
+      expect(rows.get(USER_ID)?.profileVersion).toBe(0);
+      expect(outboxRows).toHaveLength(0);
+    });
+
+    it('emits created: false and version 1 when updating an empty profile previously created by GET', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
+      const service = createService();
+
+      await service.getOrCreate(USER_ID);
+      expect(rows.get(USER_ID)?.profileVersion).toBe(0);
+      expect(outboxRows).toHaveLength(0);
+
+      await service.update(USER_ID, { displayName: 'After Lazy GET' });
+
+      expect(rows.get(USER_ID)?.profileVersion).toBe(1);
+      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows[0].payload.profileVersion).toBe(1);
+      expect(outboxRows[0].payload.created).toBe(false);
+      expect(outboxRows[0].payload.changedFields).toEqual(['displayName']);
     });
 
     it('scopes the operation by the given user ID and ignores any id in the changes', async () => {
-      const { prisma, upsert, rows } = createFakePrisma([
+      const { createService, txUpdate, rows } = createFakePrisma([
         existingRow(),
         existingRow({ id: OTHER_USER_ID, displayName: 'Someone else' }),
       ]);
 
-      // The schema rejects `id`, but even if one slipped through it must not win.
       const changes = { displayName: 'Mine', id: OTHER_USER_ID } as never;
-      await new ProfilesService(prisma).update(USER_ID, changes);
+      await createService().update(USER_ID, changes);
 
-      expect(upsert.mock.calls[0][0].where).toEqual({ id: USER_ID });
-      expect(upsert.mock.calls[0][0].create.id).toBe(USER_ID);
-      expect(upsert.mock.calls[0][0].update).not.toHaveProperty('id');
+      expect(txUpdate.mock.calls[0][0].where).toEqual({ id: USER_ID });
+      expect(txUpdate.mock.calls[0][0].data).not.toHaveProperty('id');
       expect(rows.get(OTHER_USER_ID)?.displayName).toBe('Someone else');
     });
 
-    it('lets concurrent first updates create a single profile', async () => {
-      const { prisma, rows } = createFakePrisma();
-      const service = new ProfilesService(prisma);
+    it('serializes concurrent updates on an existing profile without duplicate versions or lost changes', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma([
+        existingRow({
+          displayName: 'Initial',
+          bio: null,
+          avatarUrl: null,
+          profileVersion: 1,
+        }),
+      ]);
+      const service = createService();
 
       await Promise.all([
-        service.update(USER_ID, { displayName: 'A' }),
-        service.update(USER_ID, { bio: 'B' }),
-        service.getOrCreate(USER_ID),
+        service.update(USER_ID, { displayName: 'Updated Name' }),
+        service.update(USER_ID, { bio: 'Updated Bio' }),
+        service.update(USER_ID, {
+          avatarUrl: 'https://example.com/updated.png',
+        }),
+      ]);
+
+      const finalRow = rows.get(USER_ID);
+      expect(finalRow).toMatchObject({
+        displayName: 'Updated Name',
+        bio: 'Updated Bio',
+        avatarUrl: 'https://example.com/updated.png',
+        profileVersion: 4,
+      });
+      expect(outboxRows).toHaveLength(3);
+      expect(outboxRows.map((e) => e.payload.profileVersion)).toEqual([
+        2, 3, 4,
+      ]);
+      expect(outboxRows.every((e) => e.payload.created === false)).toBe(true);
+      expect(outboxRows[2].payload.profile).toMatchObject({
+        displayName: 'Updated Name',
+        bio: 'Updated Bio',
+        avatarUrl: 'https://example.com/updated.png',
+      });
+    });
+
+    it('handles concurrent first-time PATCH requests without duplicate creation events or lost changes', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
+      const service = createService();
+
+      await Promise.all([
+        service.update(USER_ID, { displayName: 'Abin' }),
+        service.update(USER_ID, { bio: 'Book lover' }),
+        service.update(USER_ID, {
+          avatarUrl: 'https://example.com/abin.png',
+        }),
       ]);
 
       expect(rows.size).toBe(1);
+      expect(rows.get(USER_ID)).toMatchObject({
+        id: USER_ID,
+        displayName: 'Abin',
+        bio: 'Book lover',
+        avatarUrl: 'https://example.com/abin.png',
+        profileVersion: 3,
+      });
+
+      expect(outboxRows).toHaveLength(3);
+      expect(outboxRows.map((e) => e.payload.profileVersion)).toEqual([
+        1, 2, 3,
+      ]);
+      const creationEvents = outboxRows.filter((e) => e.payload.created);
+      expect(creationEvents).toHaveLength(1);
+      expect(creationEvents[0].payload.profileVersion).toBe(1);
+    });
+
+    it('emits only a single creation event when identical first-time PATCH requests race', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma();
+      const service = createService();
+
+      await Promise.all(
+        Array.from({ length: 5 }, () =>
+          service.update(USER_ID, { displayName: 'Abin' }),
+        ),
+      );
+
+      expect(rows.size).toBe(1);
+      expect(rows.get(USER_ID)?.profileVersion).toBe(1);
+      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows[0].payload.created).toBe(true);
     });
   });
 
-  describe('database failures', () => {
+  describe('transactional rollback and database failures', () => {
     const secretError = () =>
       Object.assign(
         new Error(
-          'Invalid `prisma.userProfile.upsert()` invocation: connect ECONNREFUSED postgresql://user:secretpw@db:5432/user_db',
+          'Invalid `prisma` invocation: connect ECONNREFUSED postgresql://user:secretpw@db:5432/user_db',
         ),
         { name: 'PrismaClientKnownRequestError' },
       );
@@ -279,6 +764,53 @@ describe('ProfilesService', () => {
       vi.restoreAllMocks();
     });
 
+    it('rolls back an existing profile update when outbox event insertion fails', async () => {
+      const original = existingRow({ profileVersion: 2 });
+      const { createService, rows, outboxRows } = createFakePrisma([original], {
+        failOutboxCreate: secretError(),
+      });
+
+      await expect(
+        createService().update(USER_ID, { displayName: 'Rolled Back Name' }),
+      ).rejects.toBeInstanceOf(InternalServerErrorException);
+
+      expect(rows.get(USER_ID)).toEqual(original);
+      expect(outboxRows).toHaveLength(0);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).not.toContain('Rolled Back Name');
+    });
+
+    it('rolls back initial profile creation when outbox event insertion fails', async () => {
+      const { createService, rows, outboxRows } = createFakePrisma([], {
+        failOutboxCreate: secretError(),
+      });
+
+      await expect(
+        createService().update(USER_ID, { displayName: 'Never Persisted' }),
+      ).rejects.toBeInstanceOf(InternalServerErrorException);
+
+      expect(rows.size).toBe(0);
+      expect(outboxRows).toHaveLength(0);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).not.toContain('Never Persisted');
+    });
+
+    it('inserts no outbox event when the profile update itself fails', async () => {
+      const original = existingRow({ profileVersion: 1 });
+      const { createService, rows, outboxRows, txOutboxCreate } =
+        createFakePrisma([original], {
+          failUpdate: secretError(),
+        });
+
+      await expect(
+        createService().update(USER_ID, { displayName: 'Will Fail' }),
+      ).rejects.toBeInstanceOf(InternalServerErrorException);
+
+      expect(txOutboxCreate).not.toHaveBeenCalled();
+      expect(rows.get(USER_ID)).toEqual(original);
+      expect(outboxRows).toHaveLength(0);
+    });
+
     it.each([
       ['getOrCreate', (s: ProfilesService) => s.getOrCreate(USER_ID)],
       [
@@ -289,10 +821,16 @@ describe('ProfilesService', () => {
     ])(
       '%s hides database error details from the caller and the log',
       async (_n, call) => {
-        const upsert = vi.fn().mockRejectedValue(secretError());
-        const service = new ProfilesService({
-          userProfile: { upsert },
-        } as unknown as PrismaService);
+        const failureError = secretError();
+        const upsert = vi.fn().mockRejectedValue(failureError);
+        const $transaction = vi.fn().mockRejectedValue(failureError);
+        const service = new ProfilesService(
+          {
+            userProfile: { upsert },
+            $transaction,
+          } as unknown as PrismaService,
+          new OutboxWriterService(),
+        );
 
         const failure = await call(service).catch((error: unknown) => error);
 

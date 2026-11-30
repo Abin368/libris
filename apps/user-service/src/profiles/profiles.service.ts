@@ -5,8 +5,14 @@ import {
   Logger,
 } from '@nestjs/common';
 
+import { Prisma } from '../generated/prisma/client.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UpdateProfileDto } from './dto/update-profile.dto.js';
+import {
+  type ProfileMutableField,
+  toUserProfileUpdatedOutboxEvent,
+} from './events/user-profile-updated.event.js';
 
 /** A stored profile, as read from the database. */
 export interface ProfileRecord {
@@ -18,7 +24,20 @@ export interface ProfileRecord {
   updatedAt: Date;
 }
 
-// The only columns ever read from `user_profiles`.
+interface StoredProfileRow extends ProfileRecord {
+  profileVersion: number;
+}
+
+interface ProfileDiff {
+  readonly changedFields: ProfileMutableField[];
+  readonly data: {
+    displayName?: string;
+    bio?: string | null;
+    avatarUrl?: string | null;
+  };
+}
+
+// Public-facing columns read on GET.
 const PROFILE_SELECT = {
   id: true,
   displayName: true,
@@ -27,6 +46,68 @@ const PROFILE_SELECT = {
   createdAt: true,
   updatedAt: true,
 } as const;
+
+// Includes `profileVersion` for transactional event ordering inside PATCH.
+const VERSIONED_PROFILE_SELECT = {
+  ...PROFILE_SELECT,
+  profileVersion: true,
+} as const;
+
+const EMPTY_PROFILE_FIELDS: Pick<ProfileRecord, ProfileMutableField> = {
+  displayName: null,
+  bio: null,
+  avatarUrl: null,
+};
+
+const isUniqueConstraintViolation = (error: unknown): boolean =>
+  error instanceof Prisma.PrismaClientKnownRequestError &&
+  error.code === 'P2002';
+
+function toProfileRecord(row: StoredProfileRow): ProfileRecord {
+  return {
+    id: row.id,
+    displayName: row.displayName,
+    bio: row.bio,
+    avatarUrl: row.avatarUrl,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function diffProfileFields(
+  baseline: Pick<ProfileRecord, ProfileMutableField>,
+  changes: UpdateProfileDto,
+): ProfileDiff {
+  const changedFields: ProfileMutableField[] = [];
+  const data: {
+    displayName?: string;
+    bio?: string | null;
+    avatarUrl?: string | null;
+  } = {};
+
+  if (
+    changes.displayName !== undefined &&
+    changes.displayName !== baseline.displayName
+  ) {
+    changedFields.push('displayName');
+    data.displayName = changes.displayName;
+  }
+
+  if (changes.bio !== undefined && changes.bio !== baseline.bio) {
+    changedFields.push('bio');
+    data.bio = changes.bio;
+  }
+
+  if (
+    changes.avatarUrl !== undefined &&
+    changes.avatarUrl !== baseline.avatarUrl
+  ) {
+    changedFields.push('avatarUrl');
+    data.avatarUrl = changes.avatarUrl;
+  }
+
+  return { changedFields, data };
+}
 
 /**
  * Profile persistence. Every operation is keyed by the user ID passed in,
@@ -38,7 +119,11 @@ const PROFILE_SELECT = {
 export class ProfilesService {
   private readonly logger = new Logger(ProfilesService.name);
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(OutboxWriterService)
+    private readonly outbox: OutboxWriterService,
+  ) {}
 
   /**
    * Returns the user's profile, creating an empty one if none exists yet.
@@ -46,7 +131,7 @@ export class ProfilesService {
    * A single `upsert` on the primary key (`INSERT ... ON CONFLICT`) makes this
    * safe against simultaneous first requests: exactly one row is created and
    * every caller gets it. The empty `update` leaves an existing row (and its
-   * `updatedAt`) untouched.
+   * `updatedAt`) untouched. Lazy creation on `GET` never emits outbox events.
    */
   async getOrCreate(userId: string): Promise<ProfileRecord> {
     try {
@@ -57,37 +142,170 @@ export class ProfilesService {
         select: PROFILE_SELECT,
       });
     } catch (error) {
+      if (isUniqueConstraintViolation(error)) {
+        try {
+          return await this.prisma.userProfile.findUniqueOrThrow({
+            where: { id: userId },
+            select: PROFILE_SELECT,
+          });
+        } catch (retryError) {
+          this.fail('Loading the profile failed', retryError);
+        }
+      }
       this.fail('Loading the profile failed', error);
     }
   }
 
   /**
    * Applies a validated partial update, creating the profile if it does not
-   * exist. Fields that are `undefined` are left as they are; `null` clears
-   * `bio` and `avatarUrl`. Prisma maintains `updatedAt`.
+   * exist, and persists a `UserProfileUpdated.v1` outbox event in the same
+   * database transaction whenever a meaningful profile change occurs.
    */
   async update(
     userId: string,
     changes: UpdateProfileDto,
   ): Promise<ProfileRecord> {
-    const data = {
-      ...(changes.displayName !== undefined && {
-        displayName: changes.displayName,
-      }),
-      ...(changes.bio !== undefined && { bio: changes.bio }),
-      ...(changes.avatarUrl !== undefined && { avatarUrl: changes.avatarUrl }),
-    };
-
     try {
-      return await this.prisma.userProfile.upsert({
-        where: { id: userId },
-        create: { id: userId, ...data },
-        update: data,
-        select: PROFILE_SELECT,
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await this.lockProfileById(tx, userId);
+        if (existing !== null) {
+          return await this.updateLockedProfile(tx, existing, changes);
+        }
+
+        const created = await this.insertInitialProfile(tx, userId, changes);
+        if (created !== null) {
+          return created;
+        }
+
+        // Another concurrent request created the profile between the initial
+        // lookup and our insert attempt; lock the committed row and apply the
+        // normal diff/update rules against it.
+        const locked = await this.lockProfileById(tx, userId);
+        if (locked === null) {
+          throw new Error('Concurrent profile creation row missing');
+        }
+        return await this.updateLockedProfile(tx, locked, changes);
       });
     } catch (error) {
       this.fail('Updating the profile failed', error);
     }
+  }
+
+  private async lockProfileById(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<StoredProfileRow | null> {
+    const rows = await tx.$queryRaw<StoredProfileRow[]>`
+      SELECT
+        "id",
+        "display_name" AS "displayName",
+        "bio",
+        "avatar_url" AS "avatarUrl",
+        "profile_version" AS "profileVersion",
+        "created_at" AS "createdAt",
+        "updated_at" AS "updatedAt"
+      FROM "user_profiles"
+      WHERE "id" = ${userId}::uuid
+      FOR UPDATE
+    `;
+    return rows[0] ?? null;
+  }
+
+  private async insertInitialProfile(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    changes: UpdateProfileDto,
+  ): Promise<ProfileRecord | null> {
+    const { changedFields } = diffProfileFields(EMPTY_PROFILE_FIELDS, changes);
+    const hasMeaningfulChanges = changedFields.length > 0;
+    const initialVersion = hasMeaningfulChanges ? 1 : 0;
+    const displayName = changes.displayName ?? null;
+    const bio = changes.bio ?? null;
+    const avatarUrl = changes.avatarUrl ?? null;
+    const now = new Date();
+
+    const inserted = await tx.$queryRaw<StoredProfileRow[]>`
+      INSERT INTO "user_profiles" (
+        "id",
+        "display_name",
+        "bio",
+        "avatar_url",
+        "profile_version",
+        "created_at",
+        "updated_at"
+      )
+      VALUES (
+        ${userId}::uuid,
+        ${displayName},
+        ${bio},
+        ${avatarUrl},
+        ${initialVersion}::integer,
+        ${now}::timestamptz,
+        ${now}::timestamptz
+      )
+      ON CONFLICT ("id") DO NOTHING
+      RETURNING
+        "id",
+        "display_name" AS "displayName",
+        "bio",
+        "avatar_url" AS "avatarUrl",
+        "profile_version" AS "profileVersion",
+        "created_at" AS "createdAt",
+        "updated_at" AS "updatedAt"
+    `;
+
+    const created = inserted[0];
+    if (!created) {
+      return null;
+    }
+
+    if (hasMeaningfulChanges) {
+      await this.outbox.enqueue(
+        tx,
+        toUserProfileUpdatedOutboxEvent({
+          userId: created.id,
+          profileVersion: created.profileVersion,
+          changedFields,
+          created: true,
+          profile: created,
+        }),
+      );
+    }
+
+    return toProfileRecord(created);
+  }
+
+  private async updateLockedProfile(
+    tx: Prisma.TransactionClient,
+    existing: StoredProfileRow,
+    changes: UpdateProfileDto,
+  ): Promise<ProfileRecord> {
+    const { changedFields, data } = diffProfileFields(existing, changes);
+    if (changedFields.length === 0) {
+      return toProfileRecord(existing);
+    }
+
+    const updated = await tx.userProfile.update({
+      where: { id: existing.id },
+      data: {
+        ...data,
+        profileVersion: existing.profileVersion + 1,
+      },
+      select: VERSIONED_PROFILE_SELECT,
+    });
+
+    await this.outbox.enqueue(
+      tx,
+      toUserProfileUpdatedOutboxEvent({
+        userId: updated.id,
+        profileVersion: updated.profileVersion,
+        changedFields,
+        created: false,
+        profile: updated,
+      }),
+    );
+
+    return toProfileRecord(updated);
   }
 
   /**
