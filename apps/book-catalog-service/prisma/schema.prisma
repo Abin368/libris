@@ -1,0 +1,14 @@
+// Prisma schema for the Book Catalog Service database (book_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+// No business models yet: this service foundation has no book tables.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
