@@ -4,7 +4,7 @@ Runs the backing services for local development:
 
 | Service    | Container         | Image                          | Purpose                                   |
 | ---------- | ----------------- | ------------------------------ | ----------------------------------------- |
-| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`)          |
+| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`) |
 | `rabbitmq` | `libris-rabbitmq` | `rabbitmq:4-management-alpine` | Message broker for service-to-service events |
 
 All published ports are bound to `127.0.0.1` only, so nothing here is reachable from the network.
@@ -22,6 +22,28 @@ passwords. The `.env` file is git-ignored; never commit it.
 | `POSTGRES_PASSWORD` | Database superuser password (required)       |
 | `POSTGRES_DB`       | Initial database (default `auth_db`)         |
 | `POSTGRES_PORT`     | Host port on `127.0.0.1` (`5435` in `.env.example`; compose falls back to `5432`) |
+
+#### Book Catalog database (`book_db`)
+
+The Book Catalog Service uses its own logical PostgreSQL database named `book_db`.
+It shares the existing local PostgreSQL container (`libris-postgres`) with the
+other services; do **not** change `POSTGRES_DB` in Docker Compose (that remains
+`auth_db` for the container's initial database).
+
+Create `book_db` once before applying migrations:
+
+```sql
+CREATE DATABASE book_db;
+```
+
+For example, from a host with the container running:
+
+```powershell
+docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE book_db;"
+```
+
+Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `BOOK_DATABASE_URL` as the
+other service database URLs (see the root `.env.example`).
 
 ### RabbitMQ
 
@@ -123,7 +145,7 @@ container would start with an empty broker and ignore the data in the volume.
 
 > **Warning: never run `docker compose down -v`.**
 > The `-v` flag deletes the named volumes, which permanently destroys **all PostgreSQL data
-> (`auth_db`, `user_db`) and all RabbitMQ data**. Likewise do not run
+> (`auth_db`, `user_db`, `book_db`) and all RabbitMQ data**. Likewise do not run
 > `docker volume rm libris_postgres_data` or `docker volume rm libris_rabbitmq_data` unless you
 > intend to permanently delete that data. Use `stop` or plain `down` instead.
 
