@@ -4,6 +4,7 @@ import { APP_PIPE } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module.js';
 import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
+import { GoogleBooksModule } from './google-books/google-books.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
@@ -17,6 +18,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     PrismaModule,
     AuthModule,
     HealthModule,
+    GoogleBooksModule,
   ],
   providers: [
     // Global so it also applies when the app is built from AppModule in tests.

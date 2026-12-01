@@ -1,0 +1,179 @@
+import { GoogleBooksError } from './google-books.errors.js';
+import type {
+  GoogleBooksVolume,
+  NormalizedGoogleBook,
+} from './google-books.types.js';
+
+/** Strip spaces and hyphens; import-time validation of ISBN shape comes later. */
+export function normalizeIsbn(value: string): string {
+  return value.replace(/[\s-]/g, '');
+}
+
+/**
+ * Prefer HTTPS cover URLs. Google often returns `http://books.google.com/...`;
+ * upgrading the scheme avoids mixed-content issues when the catalog is served
+ * over HTTPS. Non-http(s) schemes are rejected.
+ */
+export function preferHttpsCoverUrl(url: string | undefined): string | null {
+  if (typeof url !== 'string') {
+    return null;
+  }
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:') {
+      parsed.protocol = 'https:';
+      return parsed.toString();
+    }
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function optionalString(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function optionalPageCount(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  const pages = Math.trunc(value);
+  return pages > 0 ? pages : null;
+}
+
+function pickIsbns(
+  identifiers: unknown,
+): { isbn10: string | null; isbn13: string | null } {
+  let isbn10: string | null = null;
+  let isbn13: string | null = null;
+
+  if (!Array.isArray(identifiers)) {
+    return { isbn10, isbn13 };
+  }
+
+  for (const entry of identifiers) {
+    if (!entry || typeof entry !== 'object') {
+      continue;
+    }
+    const type = (entry as { type?: unknown }).type;
+    const identifier = (entry as { identifier?: unknown }).identifier;
+    if (typeof type !== 'string' || typeof identifier !== 'string') {
+      continue;
+    }
+    const normalized = normalizeIsbn(identifier);
+    if (!normalized) {
+      continue;
+    }
+    if (type === 'ISBN_10' && !isbn10) {
+      isbn10 = normalized;
+    } else if (type === 'ISBN_13' && !isbn13) {
+      isbn13 = normalized;
+    }
+  }
+
+  return { isbn10, isbn13 };
+}
+
+function pickCoverImageUrl(imageLinks: unknown): string | null {
+  if (!imageLinks || typeof imageLinks !== 'object') {
+    return null;
+  }
+  const links = imageLinks as Record<string, unknown>;
+  // Prefer larger images when Google supplies them; fall back to thumbnails.
+  const candidates = [
+    links.extraLarge,
+    links.large,
+    links.medium,
+    links.small,
+    links.thumbnail,
+    links.smallThumbnail,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string') {
+      const httpsUrl = preferHttpsCoverUrl(candidate);
+      if (httpsUrl) {
+        return httpsUrl;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Maps one Google Books volume into the catalog's normalized shape. Returns
+ * null when the volume has no usable id (cannot be imported or keyed later).
+ */
+export function mapGoogleVolume(
+  volume: GoogleBooksVolume | null | undefined,
+): NormalizedGoogleBook | null {
+  if (!volume || typeof volume !== 'object') {
+    return null;
+  }
+
+  const providerVolumeId =
+    typeof volume.id === 'string' ? volume.id.trim() : '';
+  if (!providerVolumeId) {
+    return null;
+  }
+
+  const info =
+    volume.volumeInfo && typeof volume.volumeInfo === 'object'
+      ? volume.volumeInfo
+      : {};
+
+  const title =
+    typeof info.title === 'string' && info.title.trim().length > 0
+      ? info.title.trim()
+      : '';
+
+  const { isbn10, isbn13 } = pickIsbns(info.industryIdentifiers);
+
+  return {
+    providerVolumeId,
+    title,
+    authors: asStringArray(info.authors),
+    description: optionalString(info.description),
+    publisher: optionalString(info.publisher),
+    publishedDate: optionalString(info.publishedDate),
+    pageCount: optionalPageCount(info.pageCount),
+    categories: asStringArray(info.categories),
+    language: optionalString(info.language),
+    coverImageUrl: pickCoverImageUrl(info.imageLinks),
+    isbn10,
+    isbn13,
+  };
+}
+
+/**
+ * Maps a single-volume response. Throws a safe provider error when the payload
+ * cannot yield a usable book (callers must not see raw provider bodies).
+ */
+export function mapGoogleVolumeOrThrow(
+  volume: GoogleBooksVolume | null | undefined,
+): NormalizedGoogleBook {
+  const mapped = mapGoogleVolume(volume);
+  if (!mapped) {
+    throw new GoogleBooksError('UNEXPECTED_RESPONSE');
+  }
+  return mapped;
+}

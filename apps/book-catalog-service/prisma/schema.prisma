@@ -1,6 +1,5 @@
 // Prisma schema for the Book Catalog Service database (book_db).
 // The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
-// No business models yet: this service foundation has no book tables.
 
 generator client {
   provider            = "prisma-client"
@@ -11,4 +10,44 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum BookProvider {
+  GOOGLE_BOOKS
+
+  @@map("book_provider")
+}
+
+// Canonical catalog entry for a work known to Libris. External volume identity is
+// (provider, providerVolumeId). ISBN uniqueness is partial (non-null only) and is
+// enforced in the init_book_schema migration; Prisma cannot express partial unique
+// indexes in the schema. Application import logic must normalize ISBN values
+// before storage (digits and a trailing X for ISBN-10 only).
+model Book {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  provider         BookProvider
+  providerVolumeId String       @map("provider_volume_id")
+  isbn10           String?      @map("isbn_10") @db.VarChar(10)
+  isbn13           String?      @map("isbn_13") @db.VarChar(13)
+  title            String
+  authors          String[]     @default([])
+  description      String?
+  publisher        String?
+  // Provider's original date text (e.g. "2020", "2020-05", "2020-05-14"); not a DateTime.
+  publishedDate    String?      @map("published_date")
+  pageCount        Int?         @map("page_count")
+  categories       String[]     @default([])
+  language         String?      @db.VarChar(16)
+  coverImageUrl    String?      @map("cover_image_url") @db.VarChar(2048)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([provider, providerVolumeId])
+  @@index([title])
+  @@index([language])
+  @@index([authors], type: Gin)
+  @@index([categories], type: Gin)
+  @@map("books")
 }

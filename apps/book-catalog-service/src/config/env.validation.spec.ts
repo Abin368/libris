@@ -5,6 +5,7 @@ import {
   toEnvValue,
 } from '../../test/support/jwt-test-keys.js';
 import {
+  DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS,
   DEFAULT_JWT_AUDIENCE,
   DEFAULT_JWT_ISSUER,
   envValidationSchema,
@@ -236,4 +237,33 @@ describe('envValidationSchema (JWT verification settings)', () => {
 
     expect(keys.filter((key) => /PRIVATE|SECRET/i.test(key))).toEqual([]);
   });
+});
+
+describe('envValidationSchema (Google Books settings)', () => {
+  it('applies the empty API key and timeout defaults', () => {
+    const { error, value } = validate();
+
+    expect(error).toBeUndefined();
+    expect(value.GOOGLE_BOOKS_API_KEY).toBe('');
+    expect(value.GOOGLE_BOOKS_TIMEOUT_MS).toBe(DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS);
+    expect(DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS).toBe(5000);
+  });
+
+  it('accepts an optional API key and a configured timeout', () => {
+    const { error, value } = validate({
+      GOOGLE_BOOKS_API_KEY: ' key-value ',
+      GOOGLE_BOOKS_TIMEOUT_MS: '1500',
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.GOOGLE_BOOKS_API_KEY).toBe('key-value');
+    expect(value.GOOGLE_BOOKS_TIMEOUT_MS).toBe(1500);
+  });
+
+  it.each([99, 60_001, 1.5, 'abc'])(
+    'rejects GOOGLE_BOOKS_TIMEOUT_MS=%s',
+    (timeout) => {
+      expect(validate({ GOOGLE_BOOKS_TIMEOUT_MS: timeout }).error).toBeDefined();
+    },
+  );
 });

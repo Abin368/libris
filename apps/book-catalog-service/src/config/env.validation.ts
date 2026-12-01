@@ -16,10 +16,15 @@ export interface EnvironmentVariables {
   JWT_ACCESS_PUBLIC_KEY: string;
   JWT_ISSUER: string;
   JWT_AUDIENCE: string;
+
+  // Google Books (optional key; public volume requests work without it)
+  GOOGLE_BOOKS_API_KEY: string;
+  GOOGLE_BOOKS_TIMEOUT_MS: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
+export const DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS = 5000;
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
@@ -117,4 +122,13 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(1)
     .max(255)
     .default(DEFAULT_JWT_AUDIENCE),
+
+  // Optional. Google's public Books API accepts unauthenticated volume requests;
+  // a key raises quota. Never log this value.
+  GOOGLE_BOOKS_API_KEY: Joi.string().trim().allow('').default(''),
+  GOOGLE_BOOKS_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS),
 });
