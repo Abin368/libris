@@ -223,9 +223,14 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .max(255)
     .default(DEFAULT_JWT_AUDIENCE),
 
-  // `false` (typically in tests) turns the publisher off, and with it the need
-  // for any RabbitMQ configuration. Joi converts 'true' / 'false' strings.
-  OUTBOX_PUBLISHER_ENABLED: Joi.boolean().default(true),
+  // Opt-in: the publisher runs only when this is set to `true`. It defaults to
+  // off because the publisher declares an exchange but no queues: with no
+  // consumer queue bound, RabbitMQ confirms a message and then discards it,
+  // while the outbox row is marked PUBLISHED. A service that merely has a
+  // RABBITMQ_URL in a shared .env must therefore not start relaying events on
+  // its own, and an environment with no broker configured must still boot.
+  // Joi converts 'true' / 'false' strings.
+  OUTBOX_PUBLISHER_ENABLED: Joi.boolean().default(false),
 
   // Required only while the publisher is enabled. When it is disabled the URL
   // may be absent or empty (e.g. `RABBITMQ_URL=` in a .env file); a non-empty

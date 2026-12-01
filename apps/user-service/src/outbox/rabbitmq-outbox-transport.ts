@@ -448,6 +448,9 @@ interface PreparedMessage {
 /** Builds the AMQP message. Throws `PUBLISH_FAILED` for an event that cannot be encoded. */
 function prepare(event: OutboxTransportEvent): PreparedMessage {
   const routingKey = event.eventType;
+  // `createdAt` is not a database default: OutboxWriterService stores the very
+  // `occurredAt` it puts in the payload as `created_at` (its spec asserts they
+  // are equal), so this is the event's occurrence time.
   const timestamp = Math.floor(event.createdAt.getTime() / 1000);
   let json: string | undefined;
   try {

@@ -16,8 +16,9 @@ const URL_VALUE = 'postgresql://user:pw@localhost:5435/user_db?schema=public';
 const RABBITMQ_URL_VALUE = 'amqp://user:rabbitpw@localhost:5672';
 const { publicKeyPem: PUBLIC_KEY } = generateTestKeyPair();
 
-// The publisher is enabled by default, so a valid configuration includes the
-// RabbitMQ URL. Tests for other settings need not care about it.
+// The publisher is opt-in (off by default), so the RabbitMQ URL is not required
+// by default; it is still supplied here and tests that enable the publisher set
+// OUTBOX_PUBLISHER_ENABLED explicitly.
 const validate = (overrides: Record<string, unknown> = {}) =>
   envValidationSchema.validate(
     {
@@ -238,12 +239,12 @@ describe('envValidationSchema (JWT verification settings)', () => {
 
 describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
   describe('defaults', () => {
-    it('enables the publisher and applies every default', () => {
+    it('leaves the publisher off (opt-in) and applies every default', () => {
       const { error, value } = validate();
 
       expect(error).toBeUndefined();
       expect(value).toMatchObject({
-        OUTBOX_PUBLISHER_ENABLED: true,
+        OUTBOX_PUBLISHER_ENABLED: false,
         RABBITMQ_EXCHANGE: 'libris.events',
         OUTBOX_POLL_INTERVAL_MS: 1000,
         OUTBOX_BATCH_SIZE: 50,
@@ -283,10 +284,19 @@ describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
       expect(value.RABBITMQ_URL).toBe(url);
     });
 
-    it('is required when the publisher is enabled (the default)', () => {
-      const { error } = validate({ RABBITMQ_URL: undefined });
+    it('is not required when OUTBOX_PUBLISHER_ENABLED is unset (opt-in default)', () => {
+      const { error, value } = validate({ RABBITMQ_URL: undefined });
 
-      expect(error?.message).toContain('"RABBITMQ_URL" is required');
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_PUBLISHER_ENABLED).toBe(false);
+      expect(value.RABBITMQ_URL).toBeUndefined();
+    });
+
+    it('does not enable the publisher just because RABBITMQ_URL is set', () => {
+      const { error, value } = validate({ RABBITMQ_URL: RABBITMQ_URL_VALUE });
+
+      expect(error).toBeUndefined();
+      expect(value.OUTBOX_PUBLISHER_ENABLED).toBe(false);
     });
 
     it('is required when the publisher is explicitly enabled', () => {
@@ -299,7 +309,9 @@ describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
     });
 
     it('rejects an empty value when the publisher is enabled', () => {
-      expect(validate({ RABBITMQ_URL: '' }).error).toBeDefined();
+      expect(
+        validate({ OUTBOX_PUBLISHER_ENABLED: true, RABBITMQ_URL: '' }).error,
+      ).toBeDefined();
     });
 
     it.each([undefined, ''])(

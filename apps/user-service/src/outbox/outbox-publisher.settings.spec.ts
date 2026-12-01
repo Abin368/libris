@@ -34,7 +34,8 @@ describe('OutboxPublisherSettings', () => {
   it('exposes the validated defaults', () => {
     const settings = settingsFrom();
 
-    expect(settings.enabled).toBe(true);
+    // Opt-in: a RabbitMQ URL alone does not turn the publisher on.
+    expect(settings.enabled).toBe(false);
     expect(settings.rabbitmqUrl).toBe(RABBITMQ_URL);
     expect(settings.exchange).toBe('libris.events');
     expect(settings.pollIntervalMs).toBe(1000);

@@ -13,7 +13,7 @@ Currently it contains the foundation (configuration, the database, a health endp
 ## What it owns
 
 - The `user_profiles` table (`UserProfile`): `id`, `displayName`, `bio`, `avatarUrl`, `profileVersion` (starts at 0), `createdAt`, `updatedAt`.
-- The `outbox_events` table (`OutboxEvent`): the Transactional Outbox. It has no relation to `user_profiles`. Nothing writes to or publishes from it yet.
+- The `outbox_events` table (`OutboxEvent`): the Transactional Outbox. It has no relation to `user_profiles`. Profile updates write to it in the same transaction, and the background [outbox publisher](#outbox-publisher) sends its events to RabbitMQ.
 - `UserProfile.id` **is the user's ID in the Auth Service**. It is supplied by the caller and has no default, and there is no foreign key because the two services use different databases.
 
 ## What it does not own
@@ -35,7 +35,7 @@ Variables are read from real environment variables first, then `apps/user-servic
 | `JWT_AUDIENCE` | no | `libris-api` | Required `aud` claim. Must match the Auth Service. |
 | `PORT` | no | `3002` | |
 | `NODE_ENV` | no | `development` | `development`, `test` or `production` |
-| `OUTBOX_PUBLISHER_ENABLED` | no | `true` | `false` turns the outbox publisher off, and `RABBITMQ_URL` is then not required (the e2e tests do this). |
+| `OUTBOX_PUBLISHER_ENABLED` | no | `false` | `true` turns the outbox publisher on, and `RABBITMQ_URL` is then required. It is opt-in: with it unset or `false` no broker is used and `RABBITMQ_URL` is not required (the e2e tests also set `false` explicitly). |
 | `RABBITMQ_URL` | when the publisher is enabled | | `amqp://` or `amqps://` URL with a host. Validated at startup; never logged or echoed in errors. |
 | `RABBITMQ_EXCHANGE` | no | `libris.events` | |
 | `OUTBOX_POLL_INTERVAL_MS` | no | `1000` | 100 to 60000 |
@@ -51,7 +51,7 @@ Variables are read from real environment variables first, then `apps/user-servic
 | `OUTBOX_SHUTDOWN_TIMEOUT_MS` | no | `10000` | 1000 to 60000 |
 | `RABBITMQ_HEARTBEAT_SEC` | no | `30` | 5 to 300 |
 
-The `OUTBOX_*` and `RABBITMQ_*` settings are validated now. The RabbitMQ transport (see [RabbitMQ outbox transport](#rabbitmq-outbox-transport)) reads them, but nothing starts publishing yet: the publisher arrives in a later task.
+The `OUTBOX_*` and `RABBITMQ_*` settings are read by the [RabbitMQ outbox transport](#rabbitmq-outbox-transport) and the [outbox publisher](#outbox-publisher). The publisher is **opt-in (off by default)**: set `OUTBOX_PUBLISHER_ENABLED=true` to run it. It was previously on by default; it is off now because the service declares no consumer queues yet, so a publisher that starts just because a `RABBITMQ_URL` is present would have RabbitMQ confirm and discard events while the outbox rows are marked `PUBLISHED`. An explicit `OUTBOX_PUBLISHER_ENABLED=true` behaves exactly as before.
 
 Copy `.env.example` to `.env` (in this directory, or put `USER_DATABASE_URL` in the root `.env` next to `AUTH_DATABASE_URL`) and use the same user and password as the root `POSTGRES_*` values. Never commit real credentials.
 
@@ -154,7 +154,7 @@ Validation (Zod, via Nest's `StandardSchemaValidationPipe`, the same convention 
 
 ## RabbitMQ outbox transport
 
-> **Status: the transport exists, but nothing publishes yet.** `OutboxTransportModule` is not imported by `AppModule`, nothing calls `connect()`, and no outbox row is read or updated. The polling publisher (which claims events, uses the transport and records the outcome) is a later task.
+> The transport only moves one event to the broker. It never reads or updates outbox rows and has no timers of its own; the [outbox publisher](#outbox-publisher) drives it.
 
 `RabbitMqOutboxTransport` (`src/outbox/rabbitmq-outbox-transport.ts`) implements the small `OutboxTransport` interface (`src/outbox/outbox-transport.ts`): `connect()`, `publish(event)`, `isConnected()` and `close()`. It is provided by `OutboxTransportModule` under the `OUTBOX_TRANSPORT` token. Construction has no side effects; it connects only when `connect()` is called. It never touches PostgreSQL or `OutboxRepository`.
 
@@ -195,6 +195,41 @@ No profile data goes into properties or headers.
 **At-least-once delivery.** A timeout does not mean the message was lost: the broker may have accepted it just before the confirm was due. The publisher retries failed events, so a consumer can receive the same event twice. Publishing is at-least-once, never exactly-once, and consumers must deduplicate on `messageId`.
 
 **`mandatory: false` and unbound exchanges.** A topic exchange does not store messages. If no queue is bound to `libris.events` for a routing key, RabbitMQ discards the message, and still confirms it, because the broker did accept it. No consumer queues exist yet, so anything published now is dropped. Once durable queues are bound to the exchange they retain messages for their consumers.
+
+## Outbox publisher
+
+`OutboxPublisherService` (`src/outbox/outbox-publisher.service.ts`, provided by `OutboxPublisherModule`, which `AppModule` imports) is the background loop that moves `PENDING` outbox events to RabbitMQ. It reuses `OutboxRepository` (all SQL), `OutboxRetryPolicy` (retry delays and error sanitising) and the transport (all broker I/O).
+
+**Start.** Only when `OUTBOX_PUBLISHER_ENABLED=true`, from `onApplicationBootstrap`. It returns at once and the first cycle runs on a timer, so the service starts and serves profile requests even if RabbitMQ or PostgreSQL is down. When disabled it connects to nothing, claims nothing, starts no timer and runs no query. Profile updates only write to the outbox, so they work whether or not the broker is up.
+
+**Cycle.** One at a time, self-scheduled with `setTimeout` (never `setInterval`), so cycles cannot overlap:
+
+1. If the transport is not connected, connect. A failure waits out a reconnect backoff and claims nothing.
+2. Claim up to `OUTBOX_BATCH_SIZE` events under an `OUTBOX_LEASE_MS` lease.
+3. For each event in order: publish, wait for the broker confirm, then finalise with a lease-fenced update.
+4. Wait `OUTBOX_POLL_INTERVAL_MS`, or start the next cycle straight away if the batch was full.
+
+**Reconnect backoff.** Exponential with jitter between `OUTBOX_RECONNECT_BASE_DELAY_MS` and `OUTBOX_RECONNECT_MAX_DELAY_MS`, reset after a successful connection. Only the publisher schedules reconnects; the transport has no retry loop. After a database failure the next cycle waits at least the poll interval and backs off the same way.
+
+**Outcomes for an event.**
+
+| Result | What happens |
+| --- | --- |
+| Broker confirmed | `markPublished` |
+| Publish failed, retries left | `scheduleRetry` with the delay from `OutboxRetryPolicy` and the error code |
+| Publish failed, retries used up (`OUTBOX_MAX_RETRIES`) | `markFailed` |
+| Update returned `false` | The lease was lost. The event is not touched again and a warning with its ID and the operation is logged. |
+| Update threw (database error) | Not counted as a publish failure and the retry count is not increased. The batch stops, the leases are left to expire, and claiming backs off. |
+
+Only allowlisted error codes are stored or logged, never raw errors, URLs, credentials or payloads.
+
+**Broker problems during a batch.** On `BROKER_CONNECTION_LOST`, `BROKER_CHANNEL_CLOSED` or `BROKER_BLOCKED` the event being published goes through the retry policy, the events not yet attempted have their leases released without a retry increment, the batch stops, and nothing is claimed until a reconnect backoff has passed and `connect()` succeeds. A `PUBLISH_TIMEOUT` retries that event, releases the rest and waits one poll interval: the broker may have accepted the message anyway, so it can be delivered twice. The publisher also stops starting new publishes late in a lease, releasing the remainder, so an event is not published after its lease could have expired.
+
+**Shutdown.** Stops the timers, finishes the event being published and its database update, releases the claimed but unattempted events, and closes the transport, all within `OUTBOX_SHUTDOWN_TIMEOUT_MS`. Nothing is claimed after shutdown begins. It is idempotent and does not disconnect Prisma (Nest does). The work happens in `onModuleDestroy`, with `beforeApplicationShutdown` as a repeat, because Nest runs every module's `onModuleDestroy` (including Prisma's disconnect) before any `beforeApplicationShutdown`; draining only in the latter would finalise events after Prisma had disconnected. A module that imports another is destroyed first, so the publisher finishes before Prisma disconnects. Shutdown hooks are enabled in `main.ts`.
+
+**Delivery.** At-least-once: a timeout or a failed database update can leave an event the broker already accepted marked `PENDING`, so it is published again. Consumers must deduplicate on `messageId`. See also the note on unbound exchanges under [RabbitMQ outbox transport](#rabbitmq-outbox-transport): until consumer queues are bound to `libris.events`, RabbitMQ drops what the publisher sends (it is still confirmed and marked `PUBLISHED`).
+
+**Verified against a real local broker.** The publisher was run against the Docker Compose `libris-rabbitmq` container and the local `user_db`: publish with confirm and `PUBLISHED` finalisation, startup with the broker down (capped exponential reconnect backoff, the service keeps serving), recovery when the broker returns or restarts while running, a disabled publisher (no connection, claims or polling), and graceful shutdown. Two behaviours to know: a shutdown while the broker is unresponsive (for example paused) lasts up to `OUTBOX_SHUTDOWN_TIMEOUT_MS` because closing the channel is never acknowledged, and an event whose publish timed out can already be in the broker, so it is published a second time with the same `messageId`.
 
 ## Database setup (once)
 
@@ -248,6 +283,6 @@ The e2e tests create rows with random IDs and delete only those rows.
 - `src/auth/`: `AuthModule`, `AuthSettings`, `AccessTokenVerifier`, global `AccessTokenGuard`, `@Public()`, `@CurrentUser()` and `AuthenticatedUser`.
 - `src/prisma/`: `PrismaModule` / `PrismaService` (single client, connects on init, disconnects on shutdown).
 - `src/profiles/`: `ProfilesModule`, `ProfilesController`, `ProfilesService` and the Zod DTOs (`dto/`).
-- `src/outbox/`: outbox writer, repository, retry policy, publisher settings and the RabbitMQ transport (`OutboxTransportModule`, not yet registered in `AppModule`).
+- `src/outbox/`: outbox writer, repository, retry policy, publisher settings, the RabbitMQ transport (`OutboxTransportModule`) and the background publisher (`OutboxPublisherModule`, registered in `AppModule`).
 - `src/health/`: `HealthController`.
 - `src/generated/prisma/`: generated client (gitignored).
