@@ -3,6 +3,7 @@ import {
   mapGoogleVolumeOrThrow,
   normalizeIsbn,
   preferHttpsCoverUrl,
+  upgradeGoogleBooksCoverZoom,
 } from './google-books.mapper.js';
 import { GoogleBooksError } from './google-books.errors.js';
 
@@ -20,7 +21,9 @@ describe('normalizeIsbn', () => {
 describe('preferHttpsCoverUrl', () => {
   it('upgrades http cover URLs to https', () => {
     expect(
-      preferHttpsCoverUrl('http://books.google.com/books/content?id=abc&edge=curl'),
+      preferHttpsCoverUrl(
+        'http://books.google.com/books/content?id=abc&edge=curl',
+      ),
     ).toBe('https://books.google.com/books/content?id=abc&edge=curl');
   });
 
@@ -36,6 +39,56 @@ describe('preferHttpsCoverUrl', () => {
     expect(preferHttpsCoverUrl('   ')).toBeNull();
     expect(preferHttpsCoverUrl('not a url')).toBeNull();
     expect(preferHttpsCoverUrl('ftp://books.google.com/cover.jpg')).toBeNull();
+  });
+});
+
+describe('upgradeGoogleBooksCoverZoom', () => {
+  const coverBase =
+    'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api';
+
+  it('upgrades zoom=1 to zoom=3 and keeps unrelated params', () => {
+    expect(upgradeGoogleBooksCoverZoom(`${coverBase}&zoom=1`)).toBe(
+      `${coverBase}&zoom=3`,
+    );
+  });
+
+  it('upgrades zoom=5 to zoom=3', () => {
+    expect(upgradeGoogleBooksCoverZoom(`${coverBase}&zoom=5`)).toBe(
+      `${coverBase}&zoom=3`,
+    );
+  });
+
+  it('sets zoom=3 when zoom is missing on a recognized cover URL', () => {
+    expect(
+      upgradeGoogleBooksCoverZoom(
+        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1',
+      ),
+    ).toBe(
+      'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=3',
+    );
+  });
+
+  it('preserves existing zoom values 2, 3, 4 and 6', () => {
+    for (const zoom of ['2', '3', '4', '6'] as const) {
+      const url = `${coverBase}&zoom=${zoom}`;
+      expect(upgradeGoogleBooksCoverZoom(url)).toBe(url);
+    }
+  });
+
+  it('preserves larger zoom=0 without downgrading', () => {
+    const url = `${coverBase}&zoom=0`;
+    expect(upgradeGoogleBooksCoverZoom(url)).toBe(url);
+  });
+
+  it('does not rewrite unrelated image hosts', () => {
+    const openLibrary =
+      'https://covers.openlibrary.org/b/id/12345-L.jpg?zoom=1';
+    expect(upgradeGoogleBooksCoverZoom(openLibrary)).toBe(openLibrary);
+  });
+
+  it('does not rewrite plain Google Books paths that are not cover endpoints', () => {
+    const plain = 'https://books.google.com/cover1';
+    expect(upgradeGoogleBooksCoverZoom(plain)).toBe(plain);
   });
 });
 
@@ -74,10 +127,68 @@ describe('mapGoogleVolume', () => {
       categories: ['Computers'],
       language: 'en',
       coverImageUrl:
-        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1',
+        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=3',
       isbn10: '0135957052',
       isbn13: '9780135957059',
     });
+  });
+
+  it('upgrades http thumbnail zoom=1 to https zoom=3', () => {
+    expect(
+      mapGoogleVolume({
+        id: 'vol-zoom',
+        volumeInfo: {
+          title: 'Zoom Book',
+          imageLinks: {
+            thumbnail:
+              'http://books.google.com/books/content?id=vol-zoom&printsec=frontcover&img=1&zoom=1&edge=curl',
+          },
+        },
+      })?.coverImageUrl,
+    ).toBe(
+      'https://books.google.com/books/content?id=vol-zoom&printsec=frontcover&img=1&zoom=3&edge=curl',
+    );
+  });
+
+  it('prefers extraLarge over smaller imageLinks fields', () => {
+    expect(
+      mapGoogleVolume({
+        id: 'vol-pref',
+        volumeInfo: {
+          title: 'Preference Book',
+          imageLinks: {
+            smallThumbnail:
+              'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=5',
+            thumbnail:
+              'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=1',
+            small:
+              'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=2',
+            medium:
+              'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=3',
+            large:
+              'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=4',
+            extraLarge:
+              'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=6',
+          },
+        },
+      })?.coverImageUrl,
+    ).toBe(
+      'https://books.google.com/books/content?id=vol-pref&printsec=frontcover&img=1&zoom=6',
+    );
+  });
+
+  it('leaves non-Google cover hosts unchanged after https preference', () => {
+    expect(
+      mapGoogleVolume({
+        id: 'vol-other',
+        volumeInfo: {
+          title: 'Other Host',
+          imageLinks: {
+            thumbnail: 'http://cdn.example.com/covers/book.jpg?zoom=1',
+          },
+        },
+      })?.coverImageUrl,
+    ).toBe('https://cdn.example.com/covers/book.jpg?zoom=1');
   });
 
   it('handles missing volumeInfo and nullable fields safely', () => {

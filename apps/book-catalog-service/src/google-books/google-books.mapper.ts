@@ -9,6 +9,15 @@ export function normalizeIsbn(value: string): string {
   return value.replace(/[\s-]/g, '');
 }
 
+/** Target zoom for soft Google Books thumbnails (~575px wide). */
+const UPGRADED_COVER_ZOOM = '3';
+
+/** Tiny list/search thumbnails Google commonly returns. */
+const SMALL_COVER_ZOOMS = new Set(['1', '5']);
+
+/** Larger zooms already suitable for UI; never downgrade these. */
+const PRESERVED_COVER_ZOOMS = new Set(['2', '3', '4', '6']);
+
 /**
  * Prefer HTTPS cover URLs. Google often returns `http://books.google.com/...`;
  * upgrading the scheme avoids mixed-content issues when the catalog is served
@@ -35,6 +44,64 @@ export function preferHttpsCoverUrl(url: string | undefined): string | null {
     return null;
   } catch {
     return null;
+  }
+}
+
+function isGoogleBooksImageHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === 'books.google.com' ||
+    host.endsWith('.books.google.com') ||
+    host === 'books.googleusercontent.com' ||
+    host.endsWith('.books.googleusercontent.com')
+  );
+}
+
+/**
+ * True for Google Books front-cover image endpoints (content API / gbs_api
+ * style). Plain paths like `/cover.jpg` are left alone.
+ */
+function isGoogleBooksCoverImageUrl(parsed: URL): boolean {
+  if (!isGoogleBooksImageHost(parsed.hostname)) {
+    return false;
+  }
+  const path = parsed.pathname.toLowerCase();
+  if (path.includes('/books/content')) {
+    return true;
+  }
+  return (
+    parsed.searchParams.get('printsec') === 'frontcover' ||
+    parsed.searchParams.get('img') === '1'
+  );
+}
+
+/**
+ * Raise soft Google Books cover zooms (1 / 5 / missing) to zoom=3. Leaves other
+ * hosts and already-large zooms untouched; preserves unrelated query params.
+ */
+export function upgradeGoogleBooksCoverZoom(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!isGoogleBooksCoverImageUrl(parsed)) {
+      return url;
+    }
+
+    const zoom = parsed.searchParams.get('zoom');
+    if (zoom === null) {
+      parsed.searchParams.set('zoom', UPGRADED_COVER_ZOOM);
+      return parsed.toString();
+    }
+    if (SMALL_COVER_ZOOMS.has(zoom)) {
+      parsed.searchParams.set('zoom', UPGRADED_COVER_ZOOM);
+      return parsed.toString();
+    }
+    if (PRESERVED_COVER_ZOOMS.has(zoom) || zoom === '0') {
+      return url;
+    }
+    // Unknown zoom values: leave as returned by Google.
+    return url;
+  } catch {
+    return url;
   }
 }
 
@@ -112,7 +179,7 @@ function pickCoverImageUrl(imageLinks: unknown): string | null {
     if (typeof candidate === 'string') {
       const httpsUrl = preferHttpsCoverUrl(candidate);
       if (httpsUrl) {
-        return httpsUrl;
+        return upgradeGoogleBooksCoverZoom(httpsUrl);
       }
     }
   }
