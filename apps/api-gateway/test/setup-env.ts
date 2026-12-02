@@ -6,6 +6,7 @@ process.env.POSTGRES_HOST ??= 'localhost';
 process.env.POSTGRES_PORT ??= '5435';
 process.env.AUTH_SERVICE_URL ??= 'http://127.0.0.1:3001';
 process.env.USER_SERVICE_URL ??= 'http://127.0.0.1:3002';
+process.env.BOOK_CATALOG_SERVICE_URL ??= 'http://127.0.0.1:3003';
 
 // The proxy tests send many requests to the same endpoints from one address.
 // Raise the rate limits so they never interfere; rate-limit.e2e-spec.ts

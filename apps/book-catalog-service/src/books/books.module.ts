@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+
+import { GoogleBooksModule } from '../google-books/google-books.module.js';
+import { PrismaModule } from '../prisma/prisma.module.js';
+import { BooksController } from './books.controller.js';
+import { BooksService } from './books.service.js';
+
+@Module({
+  imports: [GoogleBooksModule, PrismaModule],
+  controllers: [BooksController],
+  providers: [BooksService],
+})
+export class BooksModule {}

@@ -18,6 +18,8 @@ export interface EnvironmentVariables {
   AUTH_SERVICE_TIMEOUT_MS: number;
   USER_SERVICE_URL: string;
   USER_SERVICE_TIMEOUT_MS: number;
+  BOOK_CATALOG_SERVICE_URL: string;
+  BOOK_CATALOG_SERVICE_TIMEOUT_MS: number;
 
   // Rate limiting of the public auth endpoints (per client IP)
   AUTH_RATE_LIMIT_LOGIN_LIMIT: number;
@@ -64,6 +66,18 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(100)
     .max(60_000)
     .default(5000),
+
+  BOOK_CATALOG_SERVICE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
+  // Upper bound for one proxied call to the book-catalog-service. Discovery
+  // fans out to Google Books with bounded concurrency, so the default is
+  // higher than the single-call auth/user proxies.
+  BOOK_CATALOG_SERVICE_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(15_000),
 
   // Defaults: 10 logins / 15 min, 5 registrations / hour, 60 refreshes / 15 min.
   AUTH_RATE_LIMIT_LOGIN_LIMIT: rateLimit(10),

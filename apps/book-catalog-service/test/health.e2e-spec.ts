@@ -52,9 +52,8 @@ describe('Application startup and GET /health (e2e)', () => {
     expect(Object.keys(response.body)).toEqual(['status', 'service']);
   });
 
-  it('has no book routes yet', async () => {
+  it('does not expose unrelated service routes', async () => {
     await request(app.getHttpServer()).get('/').expect(404);
-    await request(app.getHttpServer()).get('/books').expect(404);
     await request(app.getHttpServer()).get('/profiles').expect(404);
   });
 });

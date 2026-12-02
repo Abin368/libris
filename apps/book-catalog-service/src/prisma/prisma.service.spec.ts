@@ -43,15 +43,15 @@ describe('PrismaModule / PrismaService', () => {
     vi.restoreAllMocks();
   });
 
-  it('provides a PrismaClient without business models', () => {
+  it('provides a PrismaClient with the Book model delegate', () => {
     // Not `instanceof`: Prisma's client constructor returns its own object, so
-    // check the client API instead. The foundation schema has no models.
+    // check the client API instead.
     const service = moduleRef.get(PrismaService);
 
     expect(typeof service.$connect).toBe('function');
     expect(typeof service.$disconnect).toBe('function');
     expect(typeof service.$queryRaw).toBe('function');
-    expect(service).not.toHaveProperty('book');
+    expect(service).toHaveProperty('book');
   });
 
   it('reads its connection string from BOOK_DATABASE_URL', () => {

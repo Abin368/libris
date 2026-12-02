@@ -6,6 +6,7 @@ describe('envValidationSchema', () => {
     POSTGRES_PORT: '5435',
     AUTH_SERVICE_URL: 'http://localhost:3001',
     USER_SERVICE_URL: 'http://localhost:3002',
+    BOOK_CATALOG_SERVICE_URL: 'http://localhost:3003',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -88,6 +89,64 @@ describe('envValidationSchema', () => {
       (timeout) => {
         expect(
           validate({ USER_SERVICE_TIMEOUT_MS: timeout }).error,
+        ).toBeDefined();
+      },
+    );
+  });
+
+  describe('book-catalog-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.BOOK_CATALOG_SERVICE_TIMEOUT_MS).toBe(15_000);
+    });
+
+    it('requires BOOK_CATALOG_SERVICE_URL', () => {
+      expect(
+        validate({ BOOK_CATALOG_SERVICE_URL: undefined }).error,
+      ).toBeDefined();
+    });
+
+    it.each(['http://localhost:3003', 'https://books.internal:8443'])(
+      'accepts BOOK_CATALOG_SERVICE_URL=%s',
+      (url) => {
+        expect(
+          validate({ BOOK_CATALOG_SERVICE_URL: url }).error,
+        ).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3003', 'ftp://localhost:3003', 'not a url', ''])(
+      'rejects BOOK_CATALOG_SERVICE_URL=%j',
+      (url) => {
+        expect(
+          validate({ BOOK_CATALOG_SERVICE_URL: url }).error,
+        ).toBeDefined();
+      },
+    );
+
+    it('coerces a numeric BOOK_CATALOG_SERVICE_TIMEOUT_MS string', () => {
+      expect(
+        validate({ BOOK_CATALOG_SERVICE_TIMEOUT_MS: '2500' }).value
+          .BOOK_CATALOG_SERVICE_TIMEOUT_MS,
+      ).toBe(2500);
+    });
+
+    it.each(['100', '60000'])(
+      'accepts BOOK_CATALOG_SERVICE_TIMEOUT_MS=%s',
+      (t) => {
+        expect(
+          validate({ BOOK_CATALOG_SERVICE_TIMEOUT_MS: t }).error,
+        ).toBeUndefined();
+      },
+    );
+
+    it.each(['0', '99', '60001', 'abc', '1.5'])(
+      'rejects BOOK_CATALOG_SERVICE_TIMEOUT_MS=%s',
+      (timeout) => {
+        expect(
+          validate({ BOOK_CATALOG_SERVICE_TIMEOUT_MS: timeout }).error,
         ).toBeDefined();
       },
     );
