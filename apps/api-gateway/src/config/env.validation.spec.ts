@@ -7,6 +7,7 @@ describe('envValidationSchema', () => {
     AUTH_SERVICE_URL: 'http://localhost:3001',
     USER_SERVICE_URL: 'http://localhost:3002',
     BOOK_CATALOG_SERVICE_URL: 'http://localhost:3003',
+    READING_SERVICE_URL: 'http://localhost:3005',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -148,6 +149,33 @@ describe('envValidationSchema', () => {
         expect(
           validate({ BOOK_CATALOG_SERVICE_TIMEOUT_MS: timeout }).error,
         ).toBeDefined();
+      },
+    );
+  });
+
+  describe('reading-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.READING_SERVICE_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('requires READING_SERVICE_URL', () => {
+      expect(validate({ READING_SERVICE_URL: undefined }).error).toBeDefined();
+    });
+
+    it.each(['http://localhost:3005', 'https://reading.internal:8443'])(
+      'accepts READING_SERVICE_URL=%s',
+      (url) => {
+        expect(validate({ READING_SERVICE_URL: url }).error).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3005', 'ftp://localhost:3005', 'not a url', ''])(
+      'rejects READING_SERVICE_URL=%j',
+      (url) => {
+        expect(validate({ READING_SERVICE_URL: url }).error).toBeDefined();
       },
     );
   });

@@ -4,13 +4,18 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "packageManager": "pnpm@9.12.0",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "turbo run dev --concurrency=12",
+    "dev:infra": "docker compose --env-file .env -f infrastructure/docker/docker-compose.yml up -d",
+    "dev:all": "pnpm dev:infra && pnpm dev",
+    "test": "turbo run test"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "turbo": "^2.11.13"
+    "turbo": "^2.11.13",
+    "typescript": "6.0.2"
   }
 }

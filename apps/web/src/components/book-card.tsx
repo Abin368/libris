@@ -3,9 +3,9 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 
-import { api, ApiError } from '@/lib/api-client';
+import { useSaveProviderBookToLibrary } from '@/hooks/use-library';
+import { ApiError } from '@/lib/api-client';
 import type { ProviderBook } from '@/lib/types';
 
 interface BookCardProps {
@@ -14,23 +14,7 @@ interface BookCardProps {
 
 export function BookCard({ book }: BookCardProps) {
   const [message, setMessage] = useState<string | null>(null);
-  const importMutation = useMutation({
-    mutationFn: () => api.importGoogleBook(book.providerVolumeId),
-    onSuccess(result) {
-      setMessage(
-        result.created
-          ? 'Saved to Libris'
-          : 'Already in your Libris catalog',
-      );
-    },
-    onError(error) {
-      const text =
-        error instanceof ApiError
-          ? error.message
-          : 'Could not save this book';
-      setMessage(text);
-    },
-  });
+  const saveMutation = useSaveProviderBookToLibrary();
 
   const detailHref = `/books/provider/google-books/${encodeURIComponent(book.providerVolumeId)}`;
   const authors =
@@ -71,12 +55,33 @@ export function BookCard({ book }: BookCardProps) {
           type="button"
           onClick={() => {
             setMessage(null);
-            importMutation.mutate();
+            saveMutation.mutate(book.providerVolumeId, {
+              onSuccess(result) {
+                setMessage(
+                  result.alreadyInLibrary
+                    ? 'Already in your library'
+                    : 'Added to your library',
+                );
+              },
+              onError(error) {
+                if (error instanceof ApiError && error.status === 502) {
+                  setMessage(
+                    'Catalog saved, but library add failed. Try again to finish.',
+                  );
+                  return;
+                }
+                setMessage(
+                  error instanceof ApiError
+                    ? error.message
+                    : 'Could not save this book',
+                );
+              },
+            });
           }}
-          disabled={importMutation.isPending}
+          disabled={saveMutation.isPending}
           className="w-full rounded-md bg-teal px-2 py-1.5 text-xs font-medium text-paper transition hover:bg-teal-deep disabled:opacity-60"
         >
-          {importMutation.isPending ? 'Saving…' : 'Save to Libris'}
+          {saveMutation.isPending ? 'Saving…' : 'Save to Libris'}
         </button>
         {message ? (
           <p className="text-[11px] leading-snug text-ink/55">{message}</p>

@@ -4,8 +4,14 @@ import type {
   BookDiscoveryResponse,
   BookImportResponse,
   BookSearchResponse,
+  CreateLibraryEntryInput,
+  LibraryCountsResponse,
+  LibraryEntry,
+  LibraryListResponse,
+  ListLibraryParams,
   ProfileResponse,
   ProviderBook,
+  ReadingStatus,
   StoredBook,
 } from '@/lib/types';
 
@@ -191,5 +197,84 @@ export const api = {
       `/api/books/import/google-books/${encodeURIComponent(volumeId)}`,
       { method: 'POST' },
     );
+  },
+
+  listLibrary(params: ListLibraryParams = {}) {
+    const search = new URLSearchParams();
+    if (params.status) {
+      search.set('status', params.status);
+    }
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<LibraryListResponse>(
+      `/api/library${query ? `?${query}` : ''}`,
+    );
+  },
+
+  libraryCounts() {
+    return apiFetch<LibraryCountsResponse>('/api/library/counts');
+  },
+
+  getLibraryEntry(id: string) {
+    return apiFetch<LibraryEntry>(`/api/library/${encodeURIComponent(id)}`);
+  },
+
+  addToLibrary(input: CreateLibraryEntryInput) {
+    return apiFetch<LibraryEntry>('/api/library', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateLibraryStatus(id: string, status: ReadingStatus) {
+    return apiFetch<LibraryEntry>(
+      `/api/library/${encodeURIComponent(id)}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      },
+    );
+  },
+
+  updateLibraryProgress(id: string, currentPage: number) {
+    return apiFetch<LibraryEntry>(
+      `/api/library/${encodeURIComponent(id)}/progress`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ currentPage }),
+      },
+    );
+  },
+
+  removeLibraryEntry(id: string) {
+    return apiFetch<null>(`/api/library/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /**
+   * Import a Google Books volume into the catalog (idempotent) and then add
+   * the resulting catalog UUID to the personal library.
+   */
+  async saveProviderBookToLibrary(volumeId: string) {
+    const imported = await api.importGoogleBook(volumeId);
+    try {
+      const entry = await api.addToLibrary({ bookId: imported.book.id });
+      return { imported, entry, alreadyInLibrary: false as const };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        return {
+          imported,
+          entry: null,
+          alreadyInLibrary: true as const,
+        };
+      }
+      throw error;
+    }
   },
 };

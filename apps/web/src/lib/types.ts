@@ -60,3 +60,12 @@ export interface ProfileResponse {
   createdAt: string;
   updatedAt: string;
 }
+
+export type {
+  CreateLibraryEntryInput,
+  LibraryCountsResponse,
+  LibraryEntry,
+  LibraryListResponse,
+  ListLibraryParams,
+  ReadingStatus,
+} from '@/lib/library';

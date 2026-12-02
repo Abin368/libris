@@ -25,6 +25,12 @@ export function SiteHeader({
       </div>
       <nav className="flex items-center gap-3 text-sm">
         <Link
+          href="/library"
+          className="text-ink/70 underline-offset-4 hover:underline"
+        >
+          My Library
+        </Link>
+        <Link
           href="/onboarding/genres"
           className="text-ink/70 underline-offset-4 hover:underline"
         >

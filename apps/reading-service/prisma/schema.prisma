@@ -1,0 +1,51 @@
+// Prisma schema for the Reading Service database (reading_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ReadingStatus {
+  WANT_TO_READ
+  CURRENTLY_READING
+  READ
+
+  @@map("reading_status")
+}
+
+// Personal library / reading tracker entry. userId is the Auth Service user
+// UUID (JWT sub). bookId is the Book Catalog Service book UUID. There are no
+// cross-database foreign keys. Book metadata is never duplicated here.
+//
+// The init_reading_schema migration also adds CHECK constraints
+// (current_page >= 0, total_pages_snapshot null-or-positive, and
+// current_page <= total_pages_snapshot when the snapshot is present); Prisma
+// cannot express those in the schema.
+model LibraryEntry {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  bookId String @map("book_id") @db.Uuid
+
+  status             ReadingStatus @default(WANT_TO_READ)
+  currentPage        Int           @default(0) @map("current_page")
+  totalPagesSnapshot Int?          @map("total_pages_snapshot")
+
+  startedAt   DateTime? @map("started_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([userId, bookId])
+  @@index([userId, status])
+  @@index([userId, updatedAt])
+  @@map("library_entries")
+}

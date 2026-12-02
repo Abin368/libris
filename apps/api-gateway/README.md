@@ -35,8 +35,19 @@ The gateway is an HTTP proxy. It does **not** verify JWTs or implement any busin
 | `GET /api/auth/me` | auth-service `GET /auth/me` |
 | `GET /api/users/me` | user-service `GET /profiles/me` |
 | `PATCH /api/users/me` | user-service `PATCH /profiles/me` |
+| `GET|POST /api/library`, `GET /api/library/counts`, `GET|DELETE /api/library/:id`, `PATCH /api/library/:id/status`, `PATCH /api/library/:id/progress` | reading-service `/library...` |
+| `GET /api/books/*` (search, discovery, provider, import, `:id`) | book-catalog-service `/books/*` |
 
-Everything else, including any other `/api/users/*` path or method, returns `404` without contacting an upstream.
+Everything else returns `404` without contacting an upstream.
+
+### Reading service proxy
+
+| Variable | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `READING_SERVICE_URL` | yes | | `http` or `https` base URL of the reading-service, e.g. `http://localhost:3005`. |
+| `READING_SERVICE_TIMEOUT_MS` | no | `5000` | Per-request upstream timeout, 100 to 60000. |
+
+Add both to `apps/api-gateway/.env` (see `.env.example`). The gateway forwards `Authorization` (not cookies or identity headers); the reading-service verifies the JWT itself.
 
 ### User service proxy
 

@@ -6,6 +6,7 @@ import { AuthProxyModule } from './auth-proxy/auth-proxy.module.js';
 import { BookCatalogProxyModule } from './book-catalog-proxy/book-catalog-proxy.module.js';
 import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
+import { ReadingProxyModule } from './reading-proxy/reading-proxy.module.js';
 import { UserProxyModule } from './user-proxy/user-proxy.module.js';
 
 @Module({
@@ -18,6 +19,7 @@ import { UserProxyModule } from './user-proxy/user-proxy.module.js';
     AuthProxyModule,
     UserProxyModule,
     BookCatalogProxyModule,
+    ReadingProxyModule,
   ],
   controllers: [AppController],
   providers: [AppService],

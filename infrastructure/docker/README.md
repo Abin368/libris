@@ -4,7 +4,7 @@ Runs the backing services for local development:
 
 | Service    | Container         | Image                          | Purpose                                   |
 | ---------- | ----------------- | ------------------------------ | ----------------------------------------- |
-| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`) |
+| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`, `reading_db`) |
 | `rabbitmq` | `libris-rabbitmq` | `rabbitmq:4-management-alpine` | Message broker for service-to-service events |
 
 All published ports are bound to `127.0.0.1` only, so nothing here is reachable from the network.
@@ -44,6 +44,25 @@ docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE book_
 
 Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `BOOK_DATABASE_URL` as the
 other service database URLs (see the root `.env.example`).
+
+#### Reading database (`reading_db`)
+
+The Reading Service uses its own logical PostgreSQL database named `reading_db`
+on the same `libris-postgres` container. Do **not** change `POSTGRES_DB` in
+Docker Compose.
+
+Create `reading_db` once before applying migrations:
+
+```sql
+CREATE DATABASE reading_db;
+```
+
+```powershell
+docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE reading_db;"
+```
+
+Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `READING_DATABASE_URL` as
+the other service database URLs (see the root `.env.example`).
 
 ### RabbitMQ
 
@@ -145,7 +164,7 @@ container would start with an empty broker and ignore the data in the volume.
 
 > **Warning: never run `docker compose down -v`.**
 > The `-v` flag deletes the named volumes, which permanently destroys **all PostgreSQL data
-> (`auth_db`, `user_db`, `book_db`) and all RabbitMQ data**. Likewise do not run
+> (`auth_db`, `user_db`, `book_db`, `reading_db`) and all RabbitMQ data**. Likewise do not run
 > `docker volume rm libris_postgres_data` or `docker volume rm libris_rabbitmq_data` unless you
 > intend to permanently delete that data. Use `stop` or plain `down` instead.
 
