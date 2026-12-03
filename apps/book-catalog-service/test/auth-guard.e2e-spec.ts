@@ -31,12 +31,12 @@ import {
 class ProbeController {
   @Get('protected')
   protectedRoute(@CurrentUser() user: AuthenticatedUser) {
-    return { id: user.id };
+    return { id: user.id, role: user.role };
   }
 
   @Post('protected')
   protectedWrite(@CurrentUser() user: AuthenticatedUser) {
-    return { id: user.id };
+    return { id: user.id, role: user.role };
   }
 
   @Public()
@@ -115,7 +115,7 @@ describe('AccessTokenGuard (e2e)', () => {
       const response = await protectedGet(`Bearer ${sign()}`);
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ id: TEST_USER_ID });
+      expect(response.body).toEqual({ id: TEST_USER_ID, role: 'USER' });
     });
 
     it('accepts the Bearer scheme case-insensitively', async () => {
@@ -135,7 +135,7 @@ describe('AccessTokenGuard (e2e)', () => {
       expect(without.status).toBe(401);
       expect(without.body).toEqual(REJECTION);
       expect(withToken.status).toBe(201);
-      expect(withToken.body).toEqual({ id: TEST_USER_ID });
+      expect(withToken.body).toEqual({ id: TEST_USER_ID, role: 'USER' });
     });
 
     it('rejects a missing token', async () => {
@@ -253,7 +253,7 @@ describe('AccessTokenGuard (e2e)', () => {
         .set('X-Authenticated-User-Id', randomUUID());
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ id: TEST_USER_ID });
+      expect(response.body).toEqual({ id: TEST_USER_ID, role: 'USER' });
     });
 
     it('does not authenticate from spoofed identity headers alone', async () => {
@@ -278,7 +278,7 @@ describe('AccessTokenGuard (e2e)', () => {
         .send({ userId: attacker, id: attacker, sub: attacker });
 
       expect(response.status).toBe(201);
-      expect(response.body).toEqual({ id: TEST_USER_ID });
+      expect(response.body).toEqual({ id: TEST_USER_ID, role: 'USER' });
     });
 
     it('does not authenticate from identity in query, body or cookies alone', async () => {

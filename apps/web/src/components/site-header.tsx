@@ -25,11 +25,13 @@ export function SiteHeader({
   greeting?: string | null;
 }) {
   const logout = useAuthStore((state) => state.logout);
+  const role = useAuthStore((state) => state.role);
   const router = useRouter();
   const pathname = usePathname();
   const unreadQuery = useUnreadNotificationCount();
   const unreadCount = unreadQuery.data?.count ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
+  const isAdmin = role === 'ADMIN';
 
   async function handleLogout() {
     await logout();
@@ -89,6 +91,17 @@ export function SiteHeader({
             </Link>
           );
         })}
+        {isAdmin ? (
+          <Link
+            href="/admin/book-covers"
+            className={`nav-link ${
+              pathname.startsWith('/admin/book-covers') ? 'nav-link-active' : ''
+            }`}
+            onClick={() => setMenuOpen(false)}
+          >
+            Cover admin
+          </Link>
+        ) : null}
         <button
           type="button"
           className="btn-ghost mt-1 lg:mt-0"

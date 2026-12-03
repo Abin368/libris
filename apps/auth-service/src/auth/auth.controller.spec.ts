@@ -108,8 +108,11 @@ describe('AuthController', () => {
     expect(cookies.clear).not.toHaveBeenCalled();
   });
 
-  it('me returns only the authenticated user id', () => {
-    expect(controller.me({ id: 'user-1' })).toEqual({ id: 'user-1' });
+  it('me returns the authenticated user id and role', () => {
+    expect(controller.me({ id: 'user-1', role: 'USER' })).toEqual({
+      id: 'user-1',
+      role: 'USER',
+    });
     expect(authService.login).not.toHaveBeenCalled();
   });
 

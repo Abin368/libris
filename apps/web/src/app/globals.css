@@ -97,6 +97,15 @@
     @apply mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8;
   }
 
+  /* Wider shell for authenticated discovery so 5–7 card columns remain readable. */
+  .page-shell-wide {
+    @apply mx-auto flex min-h-screen w-full max-w-[90rem] flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8;
+  }
+
+  .book-discovery-grid {
+    @apply grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7;
+  }
+
   .surface-panel {
     @apply rounded-2xl border border-border bg-elevated p-8 shadow-none backdrop-blur-sm;
   }

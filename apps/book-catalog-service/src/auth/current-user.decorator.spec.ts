@@ -9,7 +9,10 @@ const contextFor = (request: object) =>
 
 describe('CurrentUser', () => {
   it('returns the authenticated user attached to the request', () => {
-    const user = { id: '0192f5a0-0000-7000-8000-000000000001' };
+    const user = {
+      id: '0192f5a0-0000-7000-8000-000000000001',
+      role: 'USER' as const,
+    };
 
     expect(currentUserFactory(undefined, contextFor({ user }))).toBe(user);
   });

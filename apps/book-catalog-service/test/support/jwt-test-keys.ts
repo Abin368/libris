@@ -43,6 +43,8 @@ export interface TestTokenOptions {
   audience?: string;
   /** `null` omits the `sub` claim. */
   subject?: string | null;
+  /** Role claim; omit with `null` to simulate older tokens. */
+  role?: 'USER' | 'ADMIN' | null;
   /** Seconds from now (negative = already expired); `null` omits `exp`. */
   expiresIn?: number | null;
   algorithm?: 'ES256' | 'ES384';
@@ -50,14 +52,14 @@ export interface TestTokenOptions {
 
 const jwt = new JwtService();
 
-/** Signs an access token the way Auth Service does (ES256, iss, aud, sub, exp). */
+/** Signs an access token the way Auth Service does (ES256, iss, aud, sub, role, exp). */
 export function signTestToken(
   privateKey: KeyObject,
   options: TestTokenOptions = {},
 ): string {
-  const { subject = TEST_USER_ID, expiresIn = 900 } = options;
+  const { subject = TEST_USER_ID, expiresIn = 900, role = 'USER' } = options;
   return jwt.sign(
-    {},
+    role === null ? {} : { role },
     {
       privateKey,
       algorithm: options.algorithm ?? 'ES256',

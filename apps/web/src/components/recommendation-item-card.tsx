@@ -1,9 +1,9 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 
 import { BookCard } from '@/components/book-card';
+import { BookCover } from '@/components/book-cover';
 import {
   recommendationDetailHref,
   recommendationItemToProviderBook,
@@ -22,20 +22,27 @@ export function RecommendationItemCard({ item }: { item: RecommendationItem }) {
         book={book}
         explanation={item.explanation}
         detailHref={href ?? undefined}
+        catalogBookId={item.bookId ?? undefined}
       />
     );
   }
 
   if (!href) {
     return (
-      <article className="flex w-[9.5rem] shrink-0 flex-col gap-2 sm:w-40">
-        <div className="relative aspect-[2/3] rounded-md bg-ink/10" />
-        <h3 className="line-clamp-2 text-sm font-semibold text-ink">
+      <article className="flex h-full min-w-0 flex-col">
+        <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border">
+          <BookCover
+            title={item.title}
+            authors={item.authors}
+            coverImageUrl={item.coverImageUrl}
+          />
+        </div>
+        <h3 className="mt-2 line-clamp-2 text-sm font-semibold text-ink">
           {item.title}
         </h3>
         <p className="line-clamp-1 text-xs text-ink/60">{authors}</p>
         {item.explanation ? (
-          <p className="text-[11px] leading-snug text-ink/55">
+          <p className="mt-1 text-[11px] leading-snug text-ink/55">
             {item.explanation}
           </p>
         ) : null}
@@ -44,51 +51,29 @@ export function RecommendationItemCard({ item }: { item: RecommendationItem }) {
   }
 
   return (
-    <article className="group flex w-[9.5rem] shrink-0 flex-col gap-2 sm:w-40">
+    <article className="group flex h-full min-w-0 flex-col">
       <Link
         href={href}
-        className="relative block aspect-[2/3] overflow-hidden rounded-md bg-ink/10 shadow-sm transition group-hover:shadow-md"
+        className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
       >
-        {item.coverImageUrl ? (
-          <Image
-            src={item.coverImageUrl}
-            alt={`Cover of ${item.title}`}
-            fill
-            className="object-cover"
-            sizes="160px"
-            unoptimized
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center px-3 text-center text-xs text-ink/50">
-            No cover
-          </div>
-        )}
+        <BookCover
+          title={item.title}
+          authors={item.authors}
+          coverImageUrl={item.coverImageUrl}
+          sizes="160px"
+        />
       </Link>
-      <CatalogBookMeta title={item.title} authors={authors} href={href} />
-      {item.explanation ? (
-        <p className="text-[11px] leading-snug text-ink/55">{item.explanation}</p>
-      ) : null}
+      <div className="mt-2 space-y-1">
+        <Link href={href} className="block">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-ink">
+            {item.title}
+          </h3>
+          <p className="line-clamp-1 text-xs text-ink/60">{authors}</p>
+        </Link>
+        {item.explanation ? (
+          <p className="text-[11px] leading-snug text-ink/55">{item.explanation}</p>
+        ) : null}
+      </div>
     </article>
-  );
-}
-
-function CatalogBookMeta({
-  title,
-  authors,
-  href,
-}: {
-  title: string;
-  authors: string;
-  href: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <Link href={href} className="block">
-        <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-ink">
-          {title}
-        </h3>
-        <p className="line-clamp-1 text-xs text-ink/60">{authors}</p>
-      </Link>
-    </div>
   );
 }

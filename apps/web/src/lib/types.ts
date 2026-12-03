@@ -16,6 +16,10 @@ export interface ProviderBook {
 export interface StoredBook extends ProviderBook {
   id: string;
   provider: 'GOOGLE_BOOKS';
+  /** Raw provider cover column when returned by catalog. */
+  providerCoverImageUrl?: string | null;
+  /** Admin override URL when present. */
+  coverOverrideUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,8 +51,11 @@ export interface AccessTokenResponse {
   expiresIn: number;
 }
 
+export type UserRole = 'USER' | 'ADMIN';
+
 export interface AuthMeResponse {
   id: string;
+  role: UserRole;
 }
 
 export interface ProfileResponse {
@@ -107,3 +114,15 @@ export type {
   PaginatedNotifications,
   UnreadCountResponse,
 } from '@/lib/notifications';
+
+export type {
+  CoverIssueReport,
+  CoverIssueStatus,
+  CoverIssueType,
+  CoverReportsListResponse,
+  CoverReportBookSummary,
+  CreateCoverIssueReportInput,
+  ListCoverReportsParams,
+  ReviewCoverReportInput,
+  SetCoverOverrideInput,
+} from '@/lib/cover-reports';

@@ -18,6 +18,23 @@ enum BookProvider {
   @@map("book_provider")
 }
 
+enum CoverIssueType {
+  MISSING
+  INCORRECT
+  WRONG_EDITION
+  OTHER
+
+  @@map("cover_issue_type")
+}
+
+enum CoverIssueStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@map("cover_issue_status")
+}
+
 // Canonical catalog entry for a work known to Libris. External volume identity is
 // (provider, providerVolumeId). ISBN uniqueness is partial (non-null only) and is
 // enforced in the init_book_schema migration; Prisma cannot express partial unique
@@ -39,10 +56,15 @@ model Book {
   pageCount        Int?         @map("page_count")
   categories       String[]     @default([])
   language         String?      @db.VarChar(16)
+  // Provider cover URL. Import never overwrites this once set.
   coverImageUrl    String?      @map("cover_image_url") @db.VarChar(2048)
+  // Admin-set cover override. When present, public responses use this instead.
+  coverOverrideUrl String?      @map("cover_override_url") @db.VarChar(2048)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  coverIssueReports CoverIssueReport[]
 
   @@unique([provider, providerVolumeId])
   @@index([title])
@@ -50,4 +72,34 @@ model Book {
   @@index([authors], type: Gin)
   @@index([categories], type: Gin)
   @@map("books")
+}
+
+// User-submitted report that a book's cover is missing or wrong. reporterUserId
+// and reviewedByUserId are auth-service user UUIDs with no cross-DB FK.
+model CoverIssueReport {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  bookId         String @map("book_id") @db.Uuid
+  reporterUserId String @map("reporter_user_id") @db.Uuid
+
+  issueType CoverIssueType   @map("issue_type")
+  status    CoverIssueStatus @default(PENDING)
+
+  description      String? @db.VarChar(2000)
+  suggestedImageUrl String? @map("suggested_image_url") @db.VarChar(2048)
+
+  reviewedAt       DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewedByUserId String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewNote       String?   @map("review_note") @db.VarChar(2000)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([bookId, status])
+  @@index([reporterUserId, createdAt])
+  @@index([issueType, status])
+  @@map("cover_issue_reports")
 }

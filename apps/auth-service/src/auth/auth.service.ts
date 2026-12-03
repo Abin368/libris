@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessTokenService } from './access-token.service.js';
 import { AuthSettings } from './auth-settings.js';
@@ -15,6 +15,7 @@ import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
+import type { UserRole as AccessUserRole } from './user-role.js';
 
 /** Public representation of a newly registered user (never contains secrets). */
 export interface RegisteredUser {
@@ -76,7 +77,8 @@ export class AuthService {
       // `select` keeps passwordHash from ever leaving the persistence layer;
       // the explicit mapping below guarantees the response shape regardless.
       const user = await this.prisma.user.create({
-        data: { email, passwordHash },
+        // Role is never taken from the request; new accounts are always USER.
+        data: { email, passwordHash, role: UserRole.USER },
         select: { id: true, email: true, createdAt: true },
       });
       return { id: user.id, email: user.email, createdAt: user.createdAt };
@@ -103,7 +105,7 @@ export class AuthService {
   async login({ email, password }: LoginDto): Promise<AuthSession> {
     const user = await this.prisma.user.findUnique({
       where: { email },
-      select: { id: true, passwordHash: true },
+      select: { id: true, passwordHash: true, role: true },
     });
 
     const valid = await this.passwords.verify(
@@ -127,7 +129,7 @@ export class AuthService {
       select: { id: true },
     });
 
-    return this.buildSession(user.id, refresh.token, expiresAt);
+    return this.buildSession(user.id, user.role, refresh.token, expiresAt);
   }
 
   /**
@@ -216,7 +218,12 @@ export class AuthService {
     if (outcome.kind !== 'rotated') {
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
-    return this.buildSession(outcome.userId, next.token, expiresAt);
+
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: outcome.userId },
+      select: { role: true },
+    });
+    return this.buildSession(outcome.userId, user.role, next.token, expiresAt);
   }
 
   /**
@@ -243,10 +250,11 @@ export class AuthService {
 
   private async buildSession(
     userId: string,
+    role: AccessUserRole,
     refreshToken: string,
     refreshTokenExpiresAt: Date,
   ): Promise<AuthSession> {
-    const { token, expiresIn } = await this.accessTokens.issue(userId);
+    const { token, expiresIn } = await this.accessTokens.issue(userId, role);
     return {
       accessToken: token,
       expiresIn,

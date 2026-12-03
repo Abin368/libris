@@ -1,10 +1,11 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { BookCover } from '@/components/book-cover';
 import { RecommendationItemCard } from '@/components/recommendation-item-card';
+import { ReportCoverIssueDialog } from '@/components/report-cover-issue-dialog';
 import { BookReviewsSection } from '@/components/reviews/book-reviews-section';
 import { useRecommendationsSimilar } from '@/hooks/use-recommendations';
 import {
@@ -36,6 +37,7 @@ const STATUS_OPTIONS: ReadingStatus[] = [
 
 export function BookDetailView({ book }: { book: DetailBook }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const stored = isStoredBook(book);
   const libraryQuery = useLibraryEntryForBook(stored ? book.id : undefined);
   const saveProvider = useSaveProviderBookToLibrary();
@@ -105,21 +107,15 @@ export function BookDetailView({ book }: { book: DetailBook }) {
 
   return (
     <div className="mx-auto grid max-w-5xl gap-8 md:grid-cols-[220px_1fr]">
-      <div className="relative mx-auto aspect-[2/3] w-48 overflow-hidden rounded-md bg-ink/10 shadow md:mx-0 md:w-full">
-        {book.coverImageUrl ? (
-          <Image
-            src={book.coverImageUrl}
-            alt={`Cover of ${book.title}`}
-            fill
-            className="object-cover"
-            sizes="220px"
-            unoptimized
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-ink/50">
-            No cover
-          </div>
-        )}
+      <div className="relative mx-auto aspect-[2/3] w-48 overflow-hidden rounded-md bg-elevated shadow ring-1 ring-border md:mx-0 md:w-full">
+        <BookCover
+          title={book.title}
+          authors={book.authors}
+          coverImageUrl={book.coverImageUrl}
+          categories={book.categories}
+          sizes="220px"
+          priority
+        />
       </div>
 
       <div className="space-y-5">
@@ -279,11 +275,27 @@ export function BookDetailView({ book }: { book: DetailBook }) {
             </>
           ) : null}
 
+          <button
+            type="button"
+            onClick={() => setReportOpen(true)}
+            className="rounded-md border border-border px-4 py-2 text-sm text-secondary transition hover:border-accent/40 hover:text-ink"
+          >
+            Report cover issue
+          </button>
+
           {message ? (
             <p className="text-sm text-ink/60">{message}</p>
           ) : null}
         </div>
       </div>
+
+      <ReportCoverIssueDialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        bookTitle={book.title}
+        catalogBookId={stored ? book.id : catalogBookId ?? undefined}
+        providerVolumeId={stored ? undefined : book.providerVolumeId}
+      />
 
       {stored ? (
         <section className="space-y-3 md:col-span-2">
@@ -300,7 +312,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
             <p className="text-sm text-ink/55">No similar titles yet.</p>
           ) : null}
           {similarQuery.data && similarQuery.data.items.length > 0 ? (
-            <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
+            <div className="book-discovery-grid">
               {similarQuery.data.items.map((item) => (
                 <RecommendationItemCard key={item.id} item={item} />
               ))}

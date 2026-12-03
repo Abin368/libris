@@ -25,9 +25,24 @@ describe('AccessTokenVerifier', () => {
   const sign = (options?: Parameters<typeof signTestToken>[1]) =>
     signTestToken(signing.privateKey, options);
 
-  it('accepts a valid ES256 token and returns only the user id', async () => {
+  it('accepts a valid ES256 token and returns the user id and role', async () => {
     await expect(verifier.verify(sign())).resolves.toEqual({
       id: TEST_USER_ID,
+      role: 'USER',
+    });
+  });
+
+  it('returns ADMIN when the token carries that role', async () => {
+    await expect(verifier.verify(sign({ role: 'ADMIN' }))).resolves.toEqual({
+      id: TEST_USER_ID,
+      role: 'ADMIN',
+    });
+  });
+
+  it('defaults missing role claims to USER for backward compatibility', async () => {
+    await expect(verifier.verify(sign({ role: null }))).resolves.toEqual({
+      id: TEST_USER_ID,
+      role: 'USER',
     });
   });
 
@@ -36,10 +51,11 @@ describe('AccessTokenVerifier', () => {
 
     await expect(verifier.verify(sign({ subject: v4 }))).resolves.toEqual({
       id: v4,
+      role: 'USER',
     });
     await expect(
       verifier.verify(sign({ subject: v4.toUpperCase() })),
-    ).resolves.toEqual({ id: v4.toUpperCase() });
+    ).resolves.toEqual({ id: v4.toUpperCase(), role: 'USER' });
   });
 
   it('rejects a token signed with a different key', async () => {

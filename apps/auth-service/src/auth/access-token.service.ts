@@ -4,11 +4,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
 import { AuthSettings } from './auth-settings.js';
+import { isUserRole, type UserRole } from './user-role.js';
 
 /** Claims carried by an access token: the minimum needed to identify a caller. */
 export interface AccessTokenClaims {
   /** User ID. */
   sub: string;
+  /** Authorization role. */
+  role: UserRole;
   /** Unique token ID. */
   jti: string;
   /** Token issuer. */
@@ -36,10 +39,10 @@ export class AccessTokenService {
     @Inject(AuthSettings) private readonly settings: AuthSettings,
   ) {}
 
-  async issue(userId: string): Promise<IssuedAccessToken> {
+  async issue(userId: string, role: UserRole): Promise<IssuedAccessToken> {
     const expiresIn = this.settings.accessTokenTtlSeconds;
     const token = await this.jwt.signAsync(
-      {},
+      { role },
       {
         privateKey: this.settings.jwtPrivateKey,
         algorithm: ALGORITHM,
@@ -54,12 +57,18 @@ export class AccessTokenService {
   }
 
   /** Verifies signature, algorithm, issuer, audience and expiry; throws when invalid. */
-  verify(token: string): Promise<AccessTokenClaims> {
-    return this.jwt.verifyAsync<AccessTokenClaims>(token, {
+  async verify(token: string): Promise<AccessTokenClaims> {
+    const claims = await this.jwt.verifyAsync<
+      Omit<AccessTokenClaims, 'role'> & { role?: unknown }
+    >(token, {
       publicKey: this.settings.jwtPublicKey,
       algorithms: [ALGORITHM],
       issuer: this.settings.jwtIssuer,
       audience: this.settings.jwtAudience,
     });
+
+    // Older tokens may omit role; treat them as USER for compatibility.
+    const role = isUserRole(claims.role) ? claims.role : 'USER';
+    return { ...claims, role };
   }
 }

@@ -1,5 +1,6 @@
 import type { BookProvider } from '../../generated/prisma/client.js';
 import type { NormalizedGoogleBook } from '../../google-books/google-books.types.js';
+import { effectiveCoverImageUrl } from '../cover-image-url.js';
 
 /** Provider volume as returned by search / discovery / provider lookup. */
 export interface ProviderBookResponse {
@@ -12,6 +13,7 @@ export interface ProviderBookResponse {
   pageCount: number | null;
   categories: string[];
   language: string | null;
+  /** Effective cover after catalog override (when known). */
   coverImageUrl: string | null;
   isbn10: string | null;
   isbn13: string | null;
@@ -32,7 +34,12 @@ export interface StoredBookResponse {
   pageCount: number | null;
   categories: string[];
   language: string | null;
+  /** Effective cover: override when set, otherwise provider. */
   coverImageUrl: string | null;
+  /** Raw provider cover column. */
+  providerCoverImageUrl: string | null;
+  /** Admin override URL, if any. */
+  coverOverrideUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -94,6 +101,7 @@ export function toStoredBookResponse(book: {
   categories: string[];
   language: string | null;
   coverImageUrl: string | null;
+  coverOverrideUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 }): StoredBookResponse {
@@ -111,7 +119,12 @@ export function toStoredBookResponse(book: {
     pageCount: book.pageCount,
     categories: book.categories,
     language: book.language,
-    coverImageUrl: book.coverImageUrl,
+    coverImageUrl: effectiveCoverImageUrl(
+      book.coverImageUrl,
+      book.coverOverrideUrl,
+    ),
+    providerCoverImageUrl: book.coverImageUrl,
+    coverOverrideUrl: book.coverOverrideUrl,
     createdAt: book.createdAt,
     updatedAt: book.updatedAt,
   };

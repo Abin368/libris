@@ -1,9 +1,9 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
+import { BookCover } from '@/components/book-cover';
 import {
   useRemoveLibraryEntry,
   useUpdateLibraryProgress,
@@ -108,22 +108,15 @@ export function LibraryEntryCard({
     <article className="flex flex-col gap-3 border-b border-ink/10 py-5 sm:flex-row sm:gap-5">
       <Link
         href={`/books/${encodeURIComponent(entry.bookId)}`}
-        className="relative mx-auto block aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-md bg-ink/10 shadow-sm sm:mx-0"
+        className="relative mx-auto block aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-md bg-elevated shadow-sm ring-1 ring-border sm:mx-0"
       >
-        {book?.coverImageUrl ? (
-          <Image
-            src={book.coverImageUrl}
-            alt={`Cover of ${title}`}
-            fill
-            className="object-cover"
-            sizes="112px"
-            unoptimized
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center px-2 text-center text-xs text-ink/45">
-            No cover
-          </div>
-        )}
+        <BookCover
+          title={title}
+          authors={book?.authors}
+          coverImageUrl={book?.coverImageUrl}
+          categories={book?.categories}
+          sizes="112px"
+        />
       </Link>
 
       <div className="min-w-0 flex-1 space-y-3">

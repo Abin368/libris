@@ -106,7 +106,7 @@ export class AuthController {
   @Get('me')
   @Header('Cache-Control', 'no-store')
   me(@CurrentUser() user: AuthenticatedUser): AuthenticatedUser {
-    return { id: user.id };
+    return { id: user.id, role: user.role };
   }
 
   private respondWith(

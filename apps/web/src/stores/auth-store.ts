@@ -3,10 +3,12 @@
 import { create } from 'zustand';
 
 import { api, bindAuthTokenAccessors } from '@/lib/api-client';
+import type { UserRole } from '@/lib/types';
 
 interface AuthState {
   accessToken: string | null;
   userId: string | null;
+  role: UserRole | null;
   bootstrapped: boolean;
   setAccessToken: (token: string | null) => void;
   bootstrap: () => Promise<void>;
@@ -18,12 +20,18 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set, get) => {
   bindAuthTokenAccessors(
     () => get().accessToken,
-    (token) => set({ accessToken: token, userId: token ? get().userId : null }),
+    (token) =>
+      set({
+        accessToken: token,
+        userId: token ? get().userId : null,
+        role: token ? get().role : null,
+      }),
   );
 
   return {
     accessToken: null,
     userId: null,
+    role: null,
     bootstrapped: false,
 
     setAccessToken(token) {
@@ -40,7 +48,12 @@ export const useAuthStore = create<AuthState>((set, get) => {
           signal: controller.signal,
         });
         if (!refreshed.ok) {
-          set({ accessToken: null, userId: null, bootstrapped: true });
+          set({
+            accessToken: null,
+            userId: null,
+            role: null,
+            bootstrapped: true,
+          });
           return;
         }
         const body = (await refreshed.json()) as {
@@ -48,9 +61,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
         };
         set({ accessToken: body.accessToken });
         const me = await api.me();
-        set({ userId: me.id, bootstrapped: true });
+        set({ userId: me.id, role: me.role, bootstrapped: true });
       } catch {
-        set({ accessToken: null, userId: null, bootstrapped: true });
+        set({
+          accessToken: null,
+          userId: null,
+          role: null,
+          bootstrapped: true,
+        });
       } finally {
         window.clearTimeout(timeout);
       }
@@ -59,7 +77,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     async login(email, password) {
       await api.login(email, password);
       const me = await api.me();
-      set({ userId: me.id });
+      set({ userId: me.id, role: me.role });
     },
 
     async register(email, password) {
@@ -69,7 +87,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     async logout() {
       await api.logout();
-      set({ accessToken: null, userId: null });
+      set({ accessToken: null, userId: null, role: null });
     },
   };
 });

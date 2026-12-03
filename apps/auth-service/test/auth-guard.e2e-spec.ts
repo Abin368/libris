@@ -148,7 +148,7 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
     });
 
     it('rejects a token whose payload was altered after signing', async () => {
-      const { token } = await accessTokens.issue(randomUUID());
+      const { token } = await accessTokens.issue(randomUUID(), 'USER');
       const [header, , signature] = token.split('.');
       const payload = Buffer.from(
         JSON.stringify({
@@ -268,13 +268,13 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
 
     it('returns the authenticated user id for a valid token', async () => {
       const user = await createUser('me-ok');
-      const { token } = await accessTokens.issue(user.id);
+      const { token } = await accessTokens.issue(user.id, 'USER');
       sensitiveValues.add(token);
 
       const response = await me(`Bearer ${token}`);
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ id: user.id });
+      expect(response.body).toEqual({ id: user.id, role: 'USER' });
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.text).not.toMatch(/email|passwordHash|argon2/i);
     });
@@ -291,12 +291,12 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
       const response = await me(`Bearer ${login.body.accessToken}`);
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ id: user.id });
+      expect(response.body).toEqual({ id: user.id, role: 'USER' });
     });
 
     it('identifies the caller by the token, never by query, body or other headers', async () => {
       const user = await createUser('me-spoof');
-      const { token } = await accessTokens.issue(user.id);
+      const { token } = await accessTokens.issue(user.id, 'USER');
       sensitiveValues.add(token);
 
       const response = await request(app.getHttpServer())
@@ -306,11 +306,11 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
         .set('X-User-Id', 'attacker');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ id: user.id });
+      expect(response.body).toEqual({ id: user.id, role: 'USER' });
     });
 
     it('does not accept the token from a query parameter or cookie', async () => {
-      const { token } = await accessTokens.issue(randomUUID());
+      const { token } = await accessTokens.issue(randomUUID(), 'USER');
       sensitiveValues.add(token);
 
       const viaQuery = await request(app.getHttpServer())

@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
+import { shouldClearQueryCacheOnUserChange } from '@/components/query-cache-user-change';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
@@ -44,7 +45,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       return;
     }
     if (previousUserId.current !== userId) {
-      queryClient.clear();
+      if (shouldClearQueryCacheOnUserChange(previousUserId.current, userId)) {
+        queryClient.clear();
+      }
       previousUserId.current = userId;
     }
   }, [queryClient, userId]);

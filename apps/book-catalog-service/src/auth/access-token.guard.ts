@@ -55,7 +55,7 @@ export class AccessTokenGuard implements CanActivate {
 
     // Identity comes only from the verified token, never from body, query,
     // cookies or client-supplied headers.
-    request.user = { id: user.id };
+    request.user = { id: user.id, role: user.role };
     return true;
   }
 

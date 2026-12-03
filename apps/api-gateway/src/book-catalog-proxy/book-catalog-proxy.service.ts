@@ -14,12 +14,17 @@ import { BookCatalogProxySettings } from './book-catalog-proxy.settings.js';
 export type BookCatalogServicePath =
   | '/books/search'
   | '/books/discovery'
+  | '/books/cover-reports'
+  | '/books/cover-reports/me'
+  | '/books/admin/cover-reports'
+  | `/books/admin/cover-reports/${string}/review`
+  | `/books/admin/books/${string}/cover-override`
   | `/books/${string}`
   | `/books/provider/google-books/${string}`
   | `/books/import/google-books/${string}`;
 
 export interface BookCatalogUpstreamRequest {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   /** Fixed book-catalog path chosen by the route. Never a free-form client path. */
   path: BookCatalogServicePath;
   /** Raw query string as sent by the client, without the leading `?`. */

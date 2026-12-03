@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  ConflictException,
   GatewayTimeoutException,
   InternalServerErrorException,
   Logger,
@@ -13,6 +14,10 @@ import type { NormalizedGoogleBook } from '../google-books/google-books.types.js
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_DISCOVERY_SECTIONS } from './books.discovery.js';
 import { BooksService } from './books.service.js';
+
+const USER_ID = '0192f5a0-0000-7000-8000-0000000000bb';
+const ADMIN_ID = '0192f5a0-0000-7000-8000-0000000000cc';
+const REPORT_ID = '0192f5a0-0000-7000-8000-0000000000dd';
 
 const sampleProviderBook = (
   overrides: Partial<NormalizedGoogleBook> = {},
@@ -47,8 +52,25 @@ const sampleStoredBook = (overrides: Record<string, unknown> = {}) => ({
   categories: ['Science Fiction'],
   language: 'en',
   coverImageUrl: 'https://books.google.com/cover',
+  coverOverrideUrl: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  ...overrides,
+});
+
+const sampleReport = (overrides: Record<string, unknown> = {}) => ({
+  id: REPORT_ID,
+  bookId: sampleStoredBook().id,
+  reporterUserId: USER_ID,
+  issueType: 'MISSING',
+  status: 'PENDING',
+  description: null,
+  suggestedImageUrl: null,
+  reviewedAt: null,
+  reviewedByUserId: null,
+  reviewNote: null,
+  createdAt: new Date('2026-01-02T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-02T00:00:00.000Z'),
   ...overrides,
 });
 
@@ -61,7 +83,17 @@ describe('BooksService', () => {
     book: {
       findUnique: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+    };
+    coverIssueReport: {
+      findFirst: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
     };
   };
   let service: BooksService;
@@ -75,7 +107,17 @@ describe('BooksService', () => {
       book: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
+        update: vi.fn(),
+      },
+      coverIssueReport: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findUnique: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn(),
+        update: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
       },
     };
     service = new BooksService(
@@ -120,6 +162,29 @@ describe('BooksService', () => {
           }),
         ],
       });
+    });
+
+    it('applies catalog cover overrides onto provider search results', async () => {
+      googleBooks.search.mockResolvedValue({
+        totalItems: 1,
+        books: [sampleProviderBook()],
+      });
+      prisma.book.findMany.mockResolvedValue([
+        {
+          providerVolumeId: 'vol-1',
+          coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+        },
+      ]);
+
+      const result = await service.search({
+        q: 'dune',
+        maxResults: 20,
+        startIndex: 0,
+      });
+
+      expect(result.books[0].coverImageUrl).toBe(
+        'https://cdn.example.com/override.jpg',
+      );
     });
 
     it('maps provider timeout to Gateway Timeout', async () => {
@@ -195,13 +260,20 @@ describe('BooksService', () => {
   });
 
   describe('getById', () => {
-    it('returns a stored book', async () => {
-      const stored = sampleStoredBook();
+    it('returns a stored book with effective cover fields', async () => {
+      const stored = sampleStoredBook({
+        coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+      });
       prisma.book.findUnique.mockResolvedValue(stored);
 
       await expect(
         service.getById('0192f5a0-0000-7000-8000-000000000001'),
-      ).resolves.toEqual(stored);
+      ).resolves.toEqual({
+        ...stored,
+        coverImageUrl: 'https://cdn.example.com/override.jpg',
+        providerCoverImageUrl: 'https://books.google.com/cover',
+        coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+      });
       expect(googleBooks.getVolume).not.toHaveBeenCalled();
     });
 
@@ -241,15 +313,27 @@ describe('BooksService', () => {
 
       const result = await service.importGoogleBooksVolume('vol-1');
 
-      expect(result).toEqual({ created: true, book: stored });
+      expect(result).toEqual({
+        created: true,
+        book: expect.objectContaining({
+          id: stored.id,
+          coverImageUrl: stored.coverImageUrl,
+          providerCoverImageUrl: stored.coverImageUrl,
+          coverOverrideUrl: null,
+        }),
+      });
       expect(prisma.book.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             provider: BookProvider.GOOGLE_BOOKS,
             providerVolumeId: 'vol-1',
             isbn13: '9780441172719',
+            coverImageUrl: 'https://books.google.com/cover',
           }),
         }),
+      );
+      expect(prisma.book.create.mock.calls[0][0].data).not.toHaveProperty(
+        'coverOverrideUrl',
       );
     });
 
@@ -260,18 +344,25 @@ describe('BooksService', () => {
 
       const result = await service.importGoogleBooksVolume('vol-1');
 
-      expect(result).toEqual({ created: false, book: stored });
+      expect(result.created).toBe(false);
+      expect(result.book.id).toBe(stored.id);
       expect(prisma.book.create).not.toHaveBeenCalled();
       expect(prisma.book.findFirst).not.toHaveBeenCalled();
     });
 
-    it('returns an existing ISBN match without overwriting', async () => {
+    it('returns an existing ISBN match without overwriting provider cover', async () => {
       const stored = sampleStoredBook({
         providerVolumeId: 'older-volume',
         title: 'Existing Title',
+        coverImageUrl: 'https://books.google.com/old-cover',
+        coverOverrideUrl: 'https://cdn.example.com/kept.jpg',
       });
       googleBooks.getVolume.mockResolvedValue(
-        sampleProviderBook({ providerVolumeId: 'vol-new', title: 'New Title' }),
+        sampleProviderBook({
+          providerVolumeId: 'vol-new',
+          title: 'New Title',
+          coverImageUrl: 'https://books.google.com/new-cover',
+        }),
       );
       prisma.book.findUnique.mockResolvedValue(null);
       prisma.book.findFirst
@@ -280,9 +371,14 @@ describe('BooksService', () => {
 
       const result = await service.importGoogleBooksVolume('vol-new');
 
-      expect(result).toEqual({ created: false, book: stored });
+      expect(result.created).toBe(false);
       expect(result.book.title).toBe('Existing Title');
+      expect(result.book.providerCoverImageUrl).toBe(
+        'https://books.google.com/old-cover',
+      );
+      expect(result.book.coverImageUrl).toBe('https://cdn.example.com/kept.jpg');
       expect(prisma.book.create).not.toHaveBeenCalled();
+      expect(prisma.book.update).not.toHaveBeenCalled();
     });
 
     it('recovers from a concurrent P2002 by returning the existing row', async () => {
@@ -301,7 +397,8 @@ describe('BooksService', () => {
 
       const result = await service.importGoogleBooksVolume('vol-1');
 
-      expect(result).toEqual({ created: false, book: stored });
+      expect(result.created).toBe(false);
+      expect(result.book.id).toBe(stored.id);
     });
 
     it('maps provider failure during import', async () => {
@@ -321,6 +418,172 @@ describe('BooksService', () => {
       await expect(
         service.importGoogleBooksVolume('vol-1'),
       ).rejects.toBeInstanceOf(InternalServerErrorException);
+    });
+  });
+
+  describe('cover reports', () => {
+    it('creates a report for an existing bookId', async () => {
+      prisma.book.findUnique.mockResolvedValue({ id: sampleStoredBook().id });
+      prisma.coverIssueReport.create.mockResolvedValue(sampleReport());
+
+      const result = await service.createCoverReport(USER_ID, {
+        bookId: sampleStoredBook().id,
+        issueType: 'MISSING',
+      });
+
+      expect(result).toMatchObject({
+        id: REPORT_ID,
+        bookId: sampleStoredBook().id,
+        reporterUserId: USER_ID,
+        status: 'PENDING',
+      });
+      expect(googleBooks.getVolume).not.toHaveBeenCalled();
+    });
+
+    it('imports by providerVolumeId before creating a report', async () => {
+      const stored = sampleStoredBook();
+      googleBooks.getVolume.mockResolvedValue(sampleProviderBook());
+      prisma.book.findUnique.mockResolvedValue(null);
+      prisma.book.findFirst.mockResolvedValue(null);
+      prisma.book.create.mockResolvedValue(stored);
+      prisma.coverIssueReport.create.mockResolvedValue(
+        sampleReport({ bookId: stored.id }),
+      );
+
+      const result = await service.createCoverReport(USER_ID, {
+        providerVolumeId: 'vol-1',
+        issueType: 'INCORRECT',
+      });
+
+      expect(prisma.book.create).toHaveBeenCalled();
+      expect(result.bookId).toBe(stored.id);
+    });
+
+    it('rejects a duplicate pending report with 409', async () => {
+      prisma.book.findUnique.mockResolvedValue({ id: sampleStoredBook().id });
+      prisma.coverIssueReport.findFirst.mockResolvedValue({ id: REPORT_ID });
+
+      await expect(
+        service.createCoverReport(USER_ID, {
+          bookId: sampleStoredBook().id,
+          issueType: 'MISSING',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.coverIssueReport.create).not.toHaveBeenCalled();
+    });
+
+    it('lists only the current user reports', async () => {
+      prisma.coverIssueReport.findMany.mockResolvedValue([
+        sampleReport({
+          book: {
+            id: sampleStoredBook().id,
+            title: 'Dune',
+            authors: ['Frank Herbert'],
+            isbn10: '0441172717',
+            isbn13: '9780441172719',
+            providerVolumeId: 'vol-1',
+            coverImageUrl: 'https://books.google.com/cover',
+            coverOverrideUrl: null,
+            categories: ['Science Fiction'],
+          },
+        }),
+      ]);
+
+      const result = await service.listMyCoverReports(USER_ID);
+
+      expect(prisma.coverIssueReport.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { reporterUserId: USER_ID },
+        }),
+      );
+      expect(result).toHaveLength(1);
+      expect(result[0].reporterUserId).toBe(USER_ID);
+    });
+  });
+
+  describe('admin cover overrides', () => {
+    it('approves a report and sets the override', async () => {
+      prisma.coverIssueReport.findUnique.mockResolvedValue(sampleReport());
+      prisma.book.update.mockResolvedValue({ id: sampleStoredBook().id });
+      prisma.coverIssueReport.update.mockResolvedValue(
+        sampleReport({
+          status: 'APPROVED',
+          reviewedByUserId: ADMIN_ID,
+          reviewedAt: new Date('2026-01-03T00:00:00.000Z'),
+          book: {
+            id: sampleStoredBook().id,
+            title: 'Dune',
+            authors: ['Frank Herbert'],
+            isbn10: '0441172717',
+            isbn13: '9780441172719',
+            providerVolumeId: 'vol-1',
+            coverImageUrl: 'https://books.google.com/cover',
+            coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+            categories: ['Science Fiction'],
+          },
+        }),
+      );
+
+      const result = await service.reviewCoverReport(REPORT_ID, ADMIN_ID, {
+        decision: 'APPROVE',
+        coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+      });
+
+      expect(prisma.book.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+          },
+        }),
+      );
+      expect(result.status).toBe('APPROVED');
+      expect(result.book?.coverImageUrl).toBe(
+        'https://cdn.example.com/override.jpg',
+      );
+    });
+
+    it('rejects a report without changing the override', async () => {
+      prisma.coverIssueReport.findUnique.mockResolvedValue(sampleReport());
+      prisma.coverIssueReport.update.mockResolvedValue(
+        sampleReport({
+          status: 'REJECTED',
+          reviewedByUserId: ADMIN_ID,
+          reviewedAt: new Date('2026-01-03T00:00:00.000Z'),
+        }),
+      );
+
+      const result = await service.reviewCoverReport(REPORT_ID, ADMIN_ID, {
+        decision: 'REJECT',
+        coverOverrideUrl: 'https://cdn.example.com/ignored.jpg',
+      });
+
+      expect(prisma.book.update).not.toHaveBeenCalled();
+      expect(result.status).toBe('REJECTED');
+    });
+
+    it('sets and clears cover overrides directly', async () => {
+      prisma.book.findUnique.mockResolvedValue({ id: sampleStoredBook().id });
+      prisma.book.update.mockResolvedValue(
+        sampleStoredBook({
+          coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+        }),
+      );
+
+      const set = await service.setCoverOverride(sampleStoredBook().id, {
+        coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+      });
+      expect(set.book.coverImageUrl).toBe(
+        'https://cdn.example.com/override.jpg',
+      );
+
+      prisma.book.update.mockResolvedValue(
+        sampleStoredBook({ coverOverrideUrl: null }),
+      );
+      const cleared = await service.setCoverOverride(sampleStoredBook().id, {
+        coverOverrideUrl: null,
+      });
+      expect(cleared.book.coverImageUrl).toBe('https://books.google.com/cover');
+      expect(cleared.book.coverOverrideUrl).toBeNull();
     });
   });
 });

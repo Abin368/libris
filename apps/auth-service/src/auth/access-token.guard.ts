@@ -45,8 +45,9 @@ export class AccessTokenGuard implements CanActivate {
     }
 
     let subject: unknown;
+    let role: unknown;
     try {
-      ({ sub: subject } = await this.accessTokens.verify(token));
+      ({ sub: subject, role } = await this.accessTokens.verify(token));
     } catch {
       // Bad signature, wrong algorithm, expired, malformed: all the same 401.
       throw this.unauthorized();
@@ -56,7 +57,10 @@ export class AccessTokenGuard implements CanActivate {
     }
 
     // Identity comes only from the verified token, never from body or query.
-    request.user = { id: subject };
+    request.user = {
+      id: subject,
+      role: role === 'ADMIN' ? 'ADMIN' : 'USER',
+    };
     return true;
   }
 

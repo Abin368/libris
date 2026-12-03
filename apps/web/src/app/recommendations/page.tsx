@@ -134,11 +134,11 @@ function RecommendationShelfSection({
       </div>
 
       {query.isLoading && offset === 0 ? (
-        <div className="flex gap-4 overflow-hidden">
-          {Array.from({ length: 5 }).map((_, index) => (
+        <div className="book-discovery-grid">
+          {Array.from({ length: 7 }).map((_, index) => (
             <div
               key={index}
-              className="h-56 w-36 shrink-0 animate-pulse rounded-md bg-ink/10"
+              className="aspect-[2/3] animate-pulse rounded-md bg-ink/10"
             />
           ))}
         </div>
@@ -160,7 +160,7 @@ function RecommendationShelfSection({
       ) : null}
 
       {items.length > 0 ? (
-        <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
+        <div className="book-discovery-grid">
           {items.map((item) => (
             <RecommendationItemCard key={item.id} item={item} />
           ))}

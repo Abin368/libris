@@ -6,11 +6,15 @@ import {
   Inject,
   Param,
   Post,
+  Put,
   Req,
   Res,
 } from '@nestjs/common';
 
-import { BookCatalogProxyService } from './book-catalog-proxy.service.js';
+import {
+  type BookCatalogServicePath,
+  BookCatalogProxyService,
+} from './book-catalog-proxy.service.js';
 
 /** The part of Fastify's request this controller reads. */
 export interface BookCatalogProxiedRequest {
@@ -58,6 +62,58 @@ export class BookCatalogProxyController {
     return this.forward('GET', '/books/discovery', req, reply);
   }
 
+  @Post('cover-reports')
+  createCoverReport(
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward('POST', '/books/cover-reports', req, reply);
+  }
+
+  @Get('cover-reports/me')
+  listMyCoverReports(
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward('GET', '/books/cover-reports/me', req, reply);
+  }
+
+  @Get('admin/cover-reports')
+  listAdminCoverReports(
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward('GET', '/books/admin/cover-reports', req, reply);
+  }
+
+  @Post('admin/cover-reports/:id/review')
+  reviewCoverReport(
+    @Param('id') id: string,
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward(
+      'POST',
+      `/books/admin/cover-reports/${encodeURIComponent(id)}/review`,
+      req,
+      reply,
+    );
+  }
+
+  @Put('admin/books/:id/cover-override')
+  setCoverOverride(
+    @Param('id') id: string,
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward(
+      'PUT',
+      `/books/admin/books/${encodeURIComponent(id)}/cover-override`,
+      req,
+      reply,
+    );
+  }
+
   @Get('provider/google-books/:volumeId')
   getGoogleBooksVolume(
     @Param('volumeId') volumeId: string,
@@ -101,13 +157,8 @@ export class BookCatalogProxyController {
   }
 
   private async forward(
-    method: 'GET' | 'POST',
-    path:
-      | '/books/search'
-      | '/books/discovery'
-      | `/books/${string}`
-      | `/books/provider/google-books/${string}`
-      | `/books/import/google-books/${string}`,
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+    path: BookCatalogServicePath,
     req: BookCatalogProxiedRequest,
     reply: BookCatalogProxiedReply,
   ): Promise<void> {

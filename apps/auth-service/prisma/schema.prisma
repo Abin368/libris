@@ -12,6 +12,13 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserRole {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
 model User {
   id String @id @default(uuid(7)) @db.Uuid
 
@@ -22,6 +29,9 @@ model User {
 
   // Hash only (e.g. argon2id). Never store the plaintext password.
   passwordHash String @map("password_hash")
+
+  // Authorization role. Register always creates USER; ADMIN is assigned out of band.
+  role UserRole @default(USER)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)

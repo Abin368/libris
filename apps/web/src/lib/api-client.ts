@@ -6,17 +6,23 @@ import type {
   BookReview,
   BookReviewsResponse,
   BookSearchResponse,
+  CoverIssueReport,
+  CoverReportsListResponse,
+  CreateCoverIssueReportInput,
   CreateLibraryEntryInput,
   CreateReviewInput,
   LibraryCountsResponse,
   LibraryEntry,
   LibraryListResponse,
   ListBookReviewsParams,
+  ListCoverReportsParams,
   ListLibraryParams,
   ProfileResponse,
   ProviderBook,
   RatingSummary,
   ReadingStatus,
+  ReviewCoverReportInput,
+  SetCoverOverrideInput,
   StoredBook,
   UpdateReviewInput,
   FollowCounts,
@@ -242,6 +248,60 @@ export const api = {
     return apiFetch<BookImportResponse>(
       `/api/books/import/google-books/${encodeURIComponent(volumeId)}`,
       { method: 'POST' },
+    );
+  },
+
+  createCoverIssueReport(input: CreateCoverIssueReportInput) {
+    return apiFetch<CoverIssueReport>('/api/books/cover-reports', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  listMyCoverReports() {
+    return apiFetch<CoverIssueReport[]>('/api/books/cover-reports/me');
+  },
+
+  listAdminCoverReports(params: ListCoverReportsParams = {}) {
+    const search = new URLSearchParams();
+    if (params.status) {
+      search.set('status', params.status);
+    }
+    if (params.issueType) {
+      search.set('issueType', params.issueType);
+    }
+    if (params.q) {
+      search.set('q', params.q);
+    }
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<CoverReportsListResponse>(
+      `/api/books/admin/cover-reports${query ? `?${query}` : ''}`,
+    );
+  },
+
+  reviewCoverReport(id: string, input: ReviewCoverReportInput) {
+    return apiFetch<CoverIssueReport>(
+      `/api/books/admin/cover-reports/${encodeURIComponent(id)}/review`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  setCoverOverride(bookId: string, input: SetCoverOverrideInput) {
+    return apiFetch<{ book: StoredBook }>(
+      `/api/books/admin/books/${encodeURIComponent(bookId)}/cover-override`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      },
     );
   },
 

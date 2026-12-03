@@ -1,14 +1,22 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BookCard } from '@/components/book-card';
 import type { ProviderBook } from '@/lib/types';
+
+afterEach(() => {
+  cleanup();
+});
 
 vi.mock('@/hooks/use-library', () => ({
   useSaveProviderBookToLibrary: () => ({
     isPending: false,
     mutate: vi.fn(),
   }),
+}));
+
+vi.mock('@/components/report-cover-issue-dialog', () => ({
+  ReportCoverIssueDialog: () => null,
 }));
 
 vi.mock('next/image', () => ({
@@ -44,5 +52,27 @@ describe('BookCard', () => {
     expect(
       screen.getByText('Because you rated similar science fiction highly'),
     ).toBeTruthy();
+  });
+
+  it('omits publication dates from discovery cards', () => {
+    render(<BookCard book={sampleBook} />);
+    expect(screen.queryByText('1969')).toBeNull();
+  });
+
+  it('keeps Save to Libris visible and report action available', () => {
+    const { container } = render(<BookCard book={sampleBook} />);
+    expect(
+      screen.getAllByRole('button', { name: 'Save to Libris' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole('button', { name: 'Report cover issue' }).length,
+    ).toBeGreaterThan(0);
+    expect(container.querySelector('article')?.className).toContain('h-full');
+    expect(container.querySelector('article')?.className).toContain('flex-col');
+  });
+
+  it('anchors actions with mt-auto for row button alignment', () => {
+    const { container } = render(<BookCard book={sampleBook} />);
+    expect(container.querySelector('.mt-auto')).toBeTruthy();
   });
 });

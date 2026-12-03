@@ -152,6 +152,65 @@ describe('Book catalog proxy (e2e)', () => {
       expect(response.text).toBe('{"created":true,"book":{"id":"1"}}');
     });
 
+    it('forwards POST /api/books/cover-reports', async () => {
+      await http()
+        .post('/api/books/cover-reports')
+        .set('Authorization', 'Bearer a.b.c')
+        .set('Content-Type', 'application/json')
+        .send({
+          bookId: '0192f5a0-0000-7000-8000-000000000001',
+          issueType: 'MISSING',
+        });
+
+      expect(bookUpstream.requests[0].method).toBe('POST');
+      expect(bookUpstream.requests[0].url).toBe('/books/cover-reports');
+    });
+
+    it('forwards GET /api/books/cover-reports/me', async () => {
+      await http()
+        .get('/api/books/cover-reports/me')
+        .set('Authorization', 'Bearer a.b.c');
+
+      expect(bookUpstream.requests[0].url).toBe('/books/cover-reports/me');
+    });
+
+    it('forwards GET /api/books/admin/cover-reports', async () => {
+      await http()
+        .get('/api/books/admin/cover-reports')
+        .query({ status: 'PENDING' })
+        .set('Authorization', 'Bearer a.b.c');
+
+      expect(bookUpstream.requests[0].url).toBe(
+        '/books/admin/cover-reports?status=PENDING',
+      );
+    });
+
+    it('forwards POST /api/books/admin/cover-reports/:id/review', async () => {
+      const id = '0192f5a0-0000-7000-8000-0000000000aa';
+      await http()
+        .post(`/api/books/admin/cover-reports/${id}/review`)
+        .set('Authorization', 'Bearer a.b.c')
+        .send({ decision: 'REJECT' });
+
+      expect(bookUpstream.requests[0].method).toBe('POST');
+      expect(bookUpstream.requests[0].url).toBe(
+        `/books/admin/cover-reports/${id}/review`,
+      );
+    });
+
+    it('forwards PUT /api/books/admin/books/:id/cover-override', async () => {
+      const id = '0192f5a0-0000-7000-8000-000000000001';
+      await http()
+        .put(`/api/books/admin/books/${id}/cover-override`)
+        .set('Authorization', 'Bearer a.b.c')
+        .send({ coverOverrideUrl: null });
+
+      expect(bookUpstream.requests[0].method).toBe('PUT');
+      expect(bookUpstream.requests[0].url).toBe(
+        `/books/admin/books/${id}/cover-override`,
+      );
+    });
+
     it.each([
       ['get', '/api/books'],
       ['get', '/api/books/'],

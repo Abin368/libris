@@ -30,6 +30,7 @@ describe('AuthService', () => {
   let prisma: {
     user: {
       findUnique: ReturnType<typeof vi.fn>;
+      findUniqueOrThrow: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
     };
     refreshSession: {
@@ -56,6 +57,7 @@ describe('AuthService', () => {
     prisma = {
       user: {
         findUnique: vi.fn().mockResolvedValue(null),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ role: 'USER' }),
         create: vi.fn().mockResolvedValue(createdUser),
       },
       refreshSession: {
@@ -112,10 +114,29 @@ describe('AuthService', () => {
       });
       expect(passwords.hash).toHaveBeenCalledWith(PASSWORD);
       expect(prisma.user.create).toHaveBeenCalledWith({
-        data: { email: 'user@example.com', passwordHash: PASSWORD_HASH },
+        data: {
+          email: 'user@example.com',
+          passwordHash: PASSWORD_HASH,
+          role: 'USER',
+        },
         select: { id: true, email: true, createdAt: true },
       });
       expect(result).toEqual(createdUser);
+    });
+
+    it('never accepts a role from the registration payload', async () => {
+      await service.register({
+        email: 'user@example.com',
+        password: PASSWORD,
+      });
+
+      const { data } = prisma.user.create.mock.calls[0][0];
+      expect(data.role).toBe('USER');
+      expect(Object.keys(data).sort()).toEqual([
+        'email',
+        'passwordHash',
+        'role',
+      ]);
     });
 
     it('never stores the plaintext password', async () => {
@@ -210,7 +231,11 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
-    const storedUser = { id: createdUser.id, passwordHash: PASSWORD_HASH };
+    const storedUser = {
+      id: createdUser.id,
+      passwordHash: PASSWORD_HASH,
+      role: 'USER' as const,
+    };
 
     beforeEach(() => {
       prisma.user.findUnique.mockResolvedValue(storedUser);
@@ -226,10 +251,10 @@ describe('AuthService', () => {
 
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { email: 'user@example.com' },
-        select: { id: true, passwordHash: true },
+        select: { id: true, passwordHash: true, role: true },
       });
       expect(passwords.verify).toHaveBeenCalledWith(PASSWORD_HASH, PASSWORD);
-      expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id);
+      expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id, 'USER');
       expect(session.accessToken).toBe('access.jwt.token');
       expect(session.expiresIn).toBe(900);
       expect(refreshTokens.isWellFormed(session.refreshToken)).toBe(true);
@@ -348,7 +373,11 @@ describe('AuthService', () => {
       expect(data.tokenHash).not.toBe(presented.tokenHash);
       expect(JSON.stringify(data)).not.toContain(session.refreshToken);
       expect(session.refreshToken).not.toBe(presented.token);
-      expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id);
+      expect(prisma.user.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { id: createdUser.id },
+        select: { role: true },
+      });
+      expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id, 'USER');
       expect(session.accessToken).toBe('access.jwt.token');
     });
 

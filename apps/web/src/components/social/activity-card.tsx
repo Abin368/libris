@@ -1,8 +1,8 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 
+import { BookCover } from '@/components/book-cover';
 import { ReaderAvatar } from '@/components/social/reader-avatar';
 import {
   activityActionLabel,
@@ -45,21 +45,14 @@ export function ActivityCard({ item }: ActivityCardProps) {
 
         {item.book ? (
           <div className="flex gap-3 rounded-xl border border-ink/10 bg-elevated p-3">
-            {item.book.coverImageUrl ? (
-              <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded border border-ink/10">
-                <Image
-                  src={item.book.coverImageUrl}
-                  alt=""
-                  fill
-                  className="object-cover"
-                  sizes="44px"
-                />
-              </div>
-            ) : (
-              <div className="flex h-16 w-11 shrink-0 items-center justify-center rounded border border-ink/10 bg-mist text-[10px] text-ink/45">
-                No cover
-              </div>
-            )}
+            <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded border border-ink/10">
+              <BookCover
+                title={item.book.title}
+                authors={item.book.authors}
+                coverImageUrl={item.book.coverImageUrl}
+                sizes="44px"
+              />
+            </div>
             <div className="min-w-0">
               <Link
                 href={`/books/${item.book.id}`}

@@ -26,8 +26,8 @@ describe('AccessTokenService', () => {
   } as AuthSettings;
   const service = new AccessTokenService(new JwtService(), settings);
 
-  it('issues an ES256 token with sub, jti, iss, aud, iat and exp', async () => {
-    const { token, expiresIn } = await service.issue(USER_ID);
+  it('issues an ES256 token with sub, role, jti, iss, aud, iat and exp', async () => {
+    const { token, expiresIn } = await service.issue(USER_ID, 'USER');
 
     const decoded = jwt.decode(token, { complete: true });
     expect(decoded.header).toEqual({ alg: 'ES256', typ: 'JWT' });
@@ -37,16 +37,19 @@ describe('AccessTokenService', () => {
       'iat',
       'iss',
       'jti',
+      'role',
       'sub',
     ]);
+    expect(decoded.payload.role).toBe('USER');
     expect(expiresIn).toBe(900);
   });
 
   it('is signed with the private key, verifies with the derived public key, and expires after the configured lifetime', async () => {
-    const { token } = await service.issue(USER_ID);
+    const { token } = await service.issue(USER_ID, 'ADMIN');
 
     const claims = jwt.verify<{
       sub: string;
+      role: string;
       jti: string;
       iss: string;
       aud: string;
@@ -59,6 +62,7 @@ describe('AccessTokenService', () => {
       audience: AUDIENCE,
     });
     expect(claims.sub).toBe(USER_ID);
+    expect(claims.role).toBe('ADMIN');
     expect(claims.iss).toBe(ISSUER);
     expect(claims.aud).toBe(AUDIENCE);
     expect(claims.jti).toMatch(/^[0-9a-f-]{36}$/);
@@ -70,25 +74,46 @@ describe('AccessTokenService', () => {
 
   it('gives every token a unique jti', async () => {
     const [a, b] = await Promise.all([
-      service.issue(USER_ID),
-      service.issue(USER_ID),
+      service.issue(USER_ID, 'USER'),
+      service.issue(USER_ID, 'USER'),
     ]);
 
     expect(jwt.decode(a.token).jti).not.toBe(jwt.decode(b.token).jti);
   });
 
   it('verifies its own tokens', async () => {
-    const { token } = await service.issue(USER_ID);
+    const { token } = await service.issue(USER_ID, 'USER');
 
     await expect(service.verify(token)).resolves.toMatchObject({
       sub: USER_ID,
+      role: 'USER',
       iss: ISSUER,
       aud: AUDIENCE,
     });
   });
 
+  it('defaults missing role claims to USER for backward compatibility', async () => {
+    const token = await jwt.signAsync(
+      {},
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+        jwtid: '0192f5a0-0000-7000-8000-0000000000aa',
+        expiresIn: 900,
+      },
+    );
+
+    await expect(service.verify(token)).resolves.toMatchObject({
+      sub: USER_ID,
+      role: 'USER',
+    });
+  });
+
   it('rejects tampered, wrong-key, expired, unsigned, HS256, wrong-issuer and wrong-audience tokens', async () => {
-    const { token } = await service.issue(USER_ID);
+    const { token } = await service.issue(USER_ID, 'USER');
     const [header, payload, signature] = token.split('.');
     const forgedPayload = Buffer.from(
       JSON.stringify({ sub: 'someone-else', jti: 'x' }),

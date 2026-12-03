@@ -10,7 +10,7 @@ interface BookSectionProps {
 export function BookSection({ section }: BookSectionProps) {
   return (
     <section className="space-y-4">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="font-display text-3xl text-ink">{section.title}</h2>
         {section.status === 'unavailable' ? (
           <p className="text-base text-amber-200">Temporarily unavailable</p>
@@ -24,7 +24,7 @@ export function BookSection({ section }: BookSectionProps) {
       ) : section.books.length === 0 ? (
         <p className="state-muted">No books in this section yet.</p>
       ) : (
-        <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
+        <div className="book-discovery-grid">
           {section.books.map((book) => (
             <BookCard key={book.providerVolumeId} book={book} />
           ))}

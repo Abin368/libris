@@ -45,12 +45,12 @@ function AuthenticatedHomePage() {
   });
 
   return (
-    <main className="page-shell">
+    <main className="page-shell-wide">
       <SiteHeader
         greeting={
           selectedGenres.length > 0
-            ? `Discovering shelves for ${selectedGenres.length} interest${selectedGenres.length === 1 ? '' : 's'}`
-            : 'Welcome back — explore today’s shelves'
+            ? `Discovering books for ${selectedGenres.length} interest${selectedGenres.length === 1 ? '' : 's'}`
+            : 'Welcome back — explore today’s books'
         }
       />
 
@@ -91,7 +91,7 @@ function AuthenticatedHomePage() {
             <p className="state-muted">No books matched that search.</p>
           ) : null}
           {searchQuery.data && searchQuery.data.books.length > 0 ? (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            <div className="book-discovery-grid">
               {searchQuery.data.books.map((book) => (
                 <BookCard key={book.providerVolumeId} book={book} />
               ))}
@@ -112,11 +112,11 @@ function AuthenticatedHomePage() {
         {discoveryQuery.isLoading ? (
           <div className="space-y-3">
             <div className="h-7 w-48 animate-pulse rounded bg-ink/10" />
-            <div className="flex gap-4 overflow-hidden">
-              {Array.from({ length: 5 }).map((_, index) => (
+            <div className="book-discovery-grid">
+              {Array.from({ length: 7 }).map((_, index) => (
                 <div
                   key={index}
-                  className="h-56 w-36 shrink-0 animate-pulse rounded-md bg-ink/10"
+                  className="aspect-[2/3] animate-pulse rounded-md bg-ink/10"
                 />
               ))}
             </div>

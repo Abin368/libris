@@ -66,14 +66,23 @@ describe('AccessTokenGuard', () => {
       headers: authorization === undefined ? {} : { authorization },
     }) as AuthenticatedRequest;
 
-  const validToken = async () => (await accessTokens.issue(USER_ID)).token;
+  const validToken = async () =>
+    (await accessTokens.issue(USER_ID, 'USER')).token;
 
-  it('allows a valid token and attaches only the verified user id', async () => {
+  it('allows a valid token and attaches the verified user id and role', async () => {
     const request = requestWith(`Bearer ${await validToken()}`);
 
     await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
 
-    expect(request.user).toEqual({ id: USER_ID });
+    expect(request.user).toEqual({ id: USER_ID, role: 'USER' });
+  });
+
+  it('attaches ADMIN when the token carries that role', async () => {
+    const token = (await accessTokens.issue(USER_ID, 'ADMIN')).token;
+    const request = requestWith(`Bearer ${token}`);
+
+    await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
+    expect(request.user).toEqual({ id: USER_ID, role: 'ADMIN' });
   });
 
   it('accepts a case-insensitive Bearer scheme', async () => {
@@ -102,7 +111,7 @@ describe('AccessTokenGuard', () => {
 
     await guard.canActivate(contextFor(request));
 
-    expect(request.user).toEqual({ id: USER_ID });
+    expect(request.user).toEqual({ id: USER_ID, role: 'USER' });
   });
 
   it('rejects a missing Authorization header', async () => {

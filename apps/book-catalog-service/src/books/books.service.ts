@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -6,7 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { BookProvider, Prisma } from '../generated/prisma/client.js';
+import {
+  BookProvider,
+  CoverIssueStatus,
+  Prisma,
+} from '../generated/prisma/client.js';
 import { isGoogleBooksError } from '../google-books/google-books.errors.js';
 import { GoogleBooksService } from '../google-books/google-books.service.js';
 import type { NormalizedGoogleBook } from '../google-books/google-books.types.js';
@@ -19,6 +24,7 @@ import {
   type DiscoverySectionDefinition,
 } from './books.discovery.js';
 import { rethrowAsGoogleBooksHttpException } from './books.errors.js';
+import { assertCoverImageUrl } from './cover-image-url.js';
 import type { DiscoveryBooksQuery } from './dto/discovery-books.dto.js';
 import {
   type BookDiscoveryResponse,
@@ -30,6 +36,19 @@ import {
   toProviderBookResponse,
   toStoredBookResponse,
 } from './dto/book-response.dto.js';
+import {
+  type CoverIssueReportResponse,
+  type CoverOverrideResponse,
+  type CoverReportsListResponse,
+  toCoverIssueReportResponse,
+  toCoverOverrideResponse,
+} from './dto/cover-report-response.dto.js';
+import type {
+  CreateCoverReportDto,
+  ListAdminCoverReportsQuery,
+  ReviewCoverReportDto,
+  SetCoverOverrideDto,
+} from './dto/cover-report.dto.js';
 import type { SearchBooksQuery } from './dto/search-books.dto.js';
 
 const BOOK_SELECT = {
@@ -47,8 +66,36 @@ const BOOK_SELECT = {
   categories: true,
   language: true,
   coverImageUrl: true,
+  coverOverrideUrl: true,
   createdAt: true,
   updatedAt: true,
+} as const;
+
+const COVER_REPORT_SELECT = {
+  id: true,
+  bookId: true,
+  reporterUserId: true,
+  issueType: true,
+  status: true,
+  description: true,
+  suggestedImageUrl: true,
+  reviewedAt: true,
+  reviewedByUserId: true,
+  reviewNote: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const COVER_REPORT_BOOK_SELECT = {
+  id: true,
+  title: true,
+  authors: true,
+  isbn10: true,
+  isbn13: true,
+  providerVolumeId: true,
+  coverImageUrl: true,
+  coverOverrideUrl: true,
+  categories: true,
 } as const;
 
 type StoredBookRow = Prisma.BookGetPayload<{ select: typeof BOOK_SELECT }>;
@@ -78,9 +125,12 @@ export class BooksService {
         startIndex: query.startIndex,
         language: query.language,
       });
+      const books = await this.applyCatalogCoverOverrides(
+        result.books.map(toProviderBookResponse),
+      );
       return {
         totalItems: result.totalItems,
-        books: result.books.map(toProviderBookResponse),
+        books,
       };
     } catch (error) {
       rethrowAsGoogleBooksHttpException(error);
@@ -126,7 +176,10 @@ export class BooksService {
   ): Promise<ProviderBookResponse> {
     try {
       const book = await this.googleBooks.getVolume(volumeId);
-      return toProviderBookResponse(book);
+      const [withOverride] = await this.applyCatalogCoverOverrides([
+        toProviderBookResponse(book),
+      ]);
+      return withOverride;
     } catch (error) {
       rethrowAsGoogleBooksHttpException(error);
     }
@@ -183,6 +236,241 @@ export class BooksService {
     }
   }
 
+  async createCoverReport(
+    reporterUserId: string,
+    dto: CreateCoverReportDto,
+  ): Promise<CoverIssueReportResponse> {
+    const bookId = await this.resolveBookIdForReport(dto);
+    const suggestedImageUrl =
+      dto.suggestedImageUrl === undefined
+        ? undefined
+        : assertCoverImageUrl(dto.suggestedImageUrl);
+
+    const existingPending = await this.prisma.coverIssueReport.findFirst({
+      where: {
+        bookId,
+        reporterUserId,
+        status: CoverIssueStatus.PENDING,
+      },
+      select: { id: true },
+    });
+    if (existingPending) {
+      throw new ConflictException(
+        'An active cover report already exists for this book',
+      );
+    }
+
+    try {
+      const created = await this.prisma.coverIssueReport.create({
+        data: {
+          bookId,
+          reporterUserId,
+          issueType: dto.issueType,
+          description: dto.description ?? null,
+          suggestedImageUrl: suggestedImageUrl ?? null,
+        },
+        select: COVER_REPORT_SELECT,
+      });
+      return toCoverIssueReportResponse(created);
+    } catch (error) {
+      if (isUniqueConstraintViolation(error)) {
+        throw new ConflictException(
+          'An active cover report already exists for this book',
+        );
+      }
+      this.logger.error(
+        `Cover report creation failed${
+          error instanceof Error ? ` (${error.name})` : ''
+        }`,
+      );
+      throw new InternalServerErrorException('Cover report creation failed');
+    }
+  }
+
+  async listMyCoverReports(
+    reporterUserId: string,
+  ): Promise<CoverIssueReportResponse[]> {
+    const reports = await this.prisma.coverIssueReport.findMany({
+      where: { reporterUserId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        ...COVER_REPORT_SELECT,
+        book: { select: COVER_REPORT_BOOK_SELECT },
+      },
+    });
+    return reports.map(toCoverIssueReportResponse);
+  }
+
+  async listAdminCoverReports(
+    query: ListAdminCoverReportsQuery,
+  ): Promise<CoverReportsListResponse> {
+    const where: Prisma.CoverIssueReportWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.issueType ? { issueType: query.issueType } : {}),
+      ...(query.q
+        ? {
+            book: {
+              OR: [
+                { title: { contains: query.q, mode: 'insensitive' } },
+                { isbn10: { contains: query.q, mode: 'insensitive' } },
+                { isbn13: { contains: query.q, mode: 'insensitive' } },
+              ],
+            },
+          }
+        : {}),
+    };
+
+    const [total, reports] = await Promise.all([
+      this.prisma.coverIssueReport.count({ where }),
+      this.prisma.coverIssueReport.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: query.offset,
+        take: query.limit,
+        select: {
+          ...COVER_REPORT_SELECT,
+          book: { select: COVER_REPORT_BOOK_SELECT },
+        },
+      }),
+    ]);
+
+    return {
+      items: reports.map(toCoverIssueReportResponse),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    };
+  }
+
+  async reviewCoverReport(
+    reportId: string,
+    reviewerUserId: string,
+    dto: ReviewCoverReportDto,
+  ): Promise<CoverIssueReportResponse> {
+    const report = await this.prisma.coverIssueReport.findUnique({
+      where: { id: reportId },
+      select: { ...COVER_REPORT_SELECT, bookId: true },
+    });
+    if (!report) {
+      throw new NotFoundException('Cover report not found');
+    }
+    if (report.status !== CoverIssueStatus.PENDING) {
+      throw new ConflictException('Cover report has already been reviewed');
+    }
+
+    const reviewedAt = new Date();
+    const nextStatus =
+      dto.decision === 'APPROVE'
+        ? CoverIssueStatus.APPROVED
+        : CoverIssueStatus.REJECTED;
+
+    if (dto.decision === 'APPROVE' && dto.coverOverrideUrl !== undefined) {
+      const override =
+        dto.coverOverrideUrl === null
+          ? null
+          : assertCoverImageUrl(dto.coverOverrideUrl);
+      await this.prisma.book.update({
+        where: { id: report.bookId },
+        data: { coverOverrideUrl: override },
+        select: { id: true },
+      });
+    }
+
+    const updated = await this.prisma.coverIssueReport.update({
+      where: { id: reportId },
+      data: {
+        status: nextStatus,
+        reviewedAt,
+        reviewedByUserId: reviewerUserId,
+        reviewNote: dto.reviewNote ?? null,
+      },
+      select: {
+        ...COVER_REPORT_SELECT,
+        book: { select: COVER_REPORT_BOOK_SELECT },
+      },
+    });
+    return toCoverIssueReportResponse(updated);
+  }
+
+  async setCoverOverride(
+    bookId: string,
+    dto: SetCoverOverrideDto,
+  ): Promise<CoverOverrideResponse> {
+    const existing = await this.prisma.book.findUnique({
+      where: { id: bookId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Book not found');
+    }
+
+    const coverOverrideUrl =
+      dto.coverOverrideUrl === null
+        ? null
+        : assertCoverImageUrl(dto.coverOverrideUrl);
+
+    const updated = await this.prisma.book.update({
+      where: { id: bookId },
+      data: { coverOverrideUrl },
+      select: BOOK_SELECT,
+    });
+    return toCoverOverrideResponse(updated);
+  }
+
+  private async resolveBookIdForReport(
+    dto: CreateCoverReportDto,
+  ): Promise<string> {
+    if (dto.bookId !== undefined) {
+      const book = await this.prisma.book.findUnique({
+        where: { id: dto.bookId },
+        select: { id: true },
+      });
+      if (!book) {
+        throw new NotFoundException('Book not found');
+      }
+      return book.id;
+    }
+
+    const imported = await this.importGoogleBooksVolume(dto.providerVolumeId!);
+    return imported.book.id;
+  }
+
+  /**
+   * When a provider volume is already in the catalog with an override, replace
+   * the public coverImageUrl with that override.
+   */
+  private async applyCatalogCoverOverrides(
+    books: ProviderBookResponse[],
+  ): Promise<ProviderBookResponse[]> {
+    if (books.length === 0) {
+      return books;
+    }
+
+    const volumeIds = [...new Set(books.map((book) => book.providerVolumeId))];
+    const rows = await this.prisma.book.findMany({
+      where: {
+        provider: BookProvider.GOOGLE_BOOKS,
+        providerVolumeId: { in: volumeIds },
+        coverOverrideUrl: { not: null },
+      },
+      select: { providerVolumeId: true, coverOverrideUrl: true },
+    });
+    if (rows.length === 0) {
+      return books;
+    }
+
+    const overrides = new Map(
+      rows.map((row) => [row.providerVolumeId, row.coverOverrideUrl!]),
+    );
+    return books.map((book) => {
+      const override = overrides.get(book.providerVolumeId);
+      if (override === undefined) {
+        return book;
+      }
+      return { ...book, coverImageUrl: override };
+    });
+  }
+
   private async loadDiscoverySection(
     section: DiscoverySectionDefinition,
   ): Promise<DiscoverySectionResponse> {
@@ -192,11 +480,14 @@ export class BooksService {
         maxResults: DISCOVERY_SECTION_LIMIT,
         startIndex: 0,
       });
+      const books = await this.applyCatalogCoverOverrides(
+        result.books.map(toProviderBookResponse),
+      );
       return {
         id: section.id,
         title: section.title,
         status: 'ok',
-        books: result.books.map(toProviderBookResponse),
+        books,
       };
     } catch (error) {
       const reason = isGoogleBooksError(error)

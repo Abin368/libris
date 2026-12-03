@@ -1,3 +1,5 @@
+import type { UserRole } from './user-role.js';
+
 /**
  * The caller as established by a verified access token. Deliberately minimal:
  * only what the token proves, never anything read from the request body.
@@ -5,6 +7,8 @@
 export interface AuthenticatedUser {
   /** The user's ID (the token's `sub` claim). */
   readonly id: string;
+  /** Authorization role from the token's `role` claim. */
+  readonly role: UserRole;
 }
 
 /**
