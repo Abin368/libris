@@ -25,7 +25,7 @@ export function NotificationRow({
   return (
     <article
       className={`border-b border-ink/10 py-4 ${
-        unread ? 'bg-teal/5' : ''
+        unread ? 'bg-accent/10' : ''
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">

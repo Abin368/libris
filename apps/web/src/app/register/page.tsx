@@ -33,27 +33,32 @@ export default function RegisterPage() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
-      <div className="rounded-2xl border border-ink/10 bg-white/80 p-8 shadow-sm backdrop-blur">
-        <p className="font-display text-4xl text-ink">Libris</p>
-        <h1 className="mt-3 text-xl font-semibold text-ink">Create account</h1>
-        <p className="mt-1 text-sm text-ink/60">
+      <div className="surface-panel">
+        <Link
+          href="/"
+          className="font-display text-4xl tracking-tight text-accent"
+        >
+          Libris
+        </Link>
+        <h1 className="mt-4 text-2xl font-semibold text-ink">Create account</h1>
+        <p className="mt-2 text-base text-secondary">
           Password must be at least 12 characters.
         </p>
 
-        <form onSubmit={onSubmit} className="mt-6 space-y-4">
-          <label className="block space-y-1 text-sm">
-            <span>Email</span>
+        <form onSubmit={onSubmit} className="mt-8 space-y-5">
+          <label className="block space-y-2 text-base">
+            <span className="font-medium text-ink">Email</span>
             <input
               type="email"
               required
               autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              className="w-full rounded-lg border border-ink/15 bg-white px-3 py-2 outline-none ring-teal/30 focus:ring-2"
+              className="input-field"
             />
           </label>
-          <label className="block space-y-1 text-sm">
-            <span>Password</span>
+          <label className="block space-y-2 text-base">
+            <span className="font-medium text-ink">Password</span>
             <input
               type="password"
               required
@@ -62,22 +67,21 @@ export default function RegisterPage() {
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-ink/15 bg-white px-3 py-2 outline-none ring-teal/30 focus:ring-2"
+              className="input-field"
             />
           </label>
-          {error ? <p className="text-sm text-red-700">{error}</p> : null}
-          <button
-            type="submit"
-            disabled={pending}
-            className="w-full rounded-lg bg-teal px-4 py-2.5 text-sm font-medium text-paper hover:bg-teal-deep disabled:opacity-60"
-          >
+          {error ? <p className="text-base text-red-300">{error}</p> : null}
+          <button type="submit" disabled={pending} className="btn-primary w-full">
             {pending ? 'Creating…' : 'Create account'}
           </button>
         </form>
 
-        <p className="mt-5 text-sm text-ink/65">
+        <p className="mt-6 text-base text-secondary">
           Already have an account?{' '}
-          <Link href="/login" className="font-medium text-teal underline">
+          <Link
+            href="/login"
+            className="font-semibold text-accent underline underline-offset-2 hover:text-accent-hover"
+          >
             Sign in
           </Link>
         </p>

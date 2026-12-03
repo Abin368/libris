@@ -155,7 +155,7 @@ export function LibraryEntryCard({
           <label className="text-sm text-ink/75">
             Status
             <select
-              className="mt-1 block rounded-md border border-ink/15 bg-paper px-2 py-1.5 text-ink"
+              className="mt-1 block rounded-md border border-ink/15 bg-elevated px-2 py-1.5 text-ink"
               value={entry.status}
               disabled={busy}
               onChange={(event) =>
@@ -183,7 +183,7 @@ export function LibraryEntryCard({
                 value={pageDraft}
                 disabled={busy}
                 onChange={(event) => setPageDraft(event.target.value)}
-                className="mt-1 block w-24 rounded-md border border-ink/15 bg-paper px-2 py-1.5 text-ink"
+                className="mt-1 block w-24 rounded-md border border-ink/15 bg-elevated px-2 py-1.5 text-ink"
               />
             </label>
             <button

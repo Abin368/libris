@@ -3,27 +3,150 @@
 @tailwind utilities;
 
 :root {
-  --paper: #f3f6f8;
-  --paper-deep: #e4ebf0;
-  --ink: #14212b;
-  --teal: #0f6a6a;
-  --teal-deep: #0b5252;
-  --mist: #9bb0bf;
+  /* Libris black & yellow identity */
+  --canvas: #0b0b0b;
+  --surface: #151515;
+  --elevated: #1d1d1d;
+  --accent: #ffd400;
+  --accent-hover: #ffe34d;
+  --text-primary: #ffffff;
+  --text-secondary: #b8b8b8;
+  --text-muted: #858585;
+  --border: #303030;
+  --focus-ring: rgba(255, 212, 0, 0.45);
+
+  /* Legacy aliases — keep existing class names working during Phase 1 */
+  --paper: #0b0b0b;
+  --paper-deep: #151515;
+  --ink: #ffffff;
+  --teal: #ffd400;
+  --teal-deep: #ffe34d;
+  --mist: #858585;
 }
 
-body {
-  color: var(--ink);
-  background:
-    radial-gradient(circle at top left, rgba(15, 106, 106, 0.12), transparent 40%),
-    radial-gradient(circle at 80% 0%, rgba(155, 176, 191, 0.35), transparent 35%),
-    linear-gradient(180deg, #eef3f6 0%, var(--paper) 45%, #f8fafb 100%);
-  min-height: 100vh;
+@layer base {
+  html {
+    font-size: 17px;
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    color: var(--text-primary);
+    background-color: var(--canvas);
+    background-image:
+      radial-gradient(
+        ellipse 70% 50% at 85% -10%,
+        rgba(255, 212, 0, 0.14),
+        transparent 55%
+      ),
+      radial-gradient(
+        ellipse 55% 40% at 0% 20%,
+        rgba(255, 212, 0, 0.05),
+        transparent 50%
+      ),
+      linear-gradient(180deg, #0b0b0b 0%, #101010 55%, #0b0b0b 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
+    font-size: 1rem;
+    line-height: 1.65;
+  }
+
+  ::selection {
+    background: rgba(255, 212, 0, 0.35);
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
 }
 
-.font-display {
-  font-family: var(--font-fraunces), Georgia, serif;
-}
+@layer components {
+  .font-display {
+    font-family: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  }
 
-.font-body {
-  font-family: var(--font-source-sans), 'Segoe UI', sans-serif;
+  .font-body {
+    font-family: var(--font-source-sans), 'Segoe UI', sans-serif;
+  }
+
+  .page-shell {
+    @apply mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8;
+  }
+
+  .surface-panel {
+    @apply rounded-2xl border border-border bg-elevated p-8 shadow-none backdrop-blur-sm;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-lg bg-accent px-5 py-2.5 text-base font-semibold text-canvas transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-lg border border-border bg-transparent px-5 py-2.5 text-base font-medium text-ink transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-secondary:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center rounded-lg border border-border px-3.5 py-2 text-base font-medium text-secondary transition hover:text-ink disabled:opacity-60;
+  }
+
+  .btn-ghost:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none transition placeholder:text-muted focus:ring-2;
+  }
+
+  .input-field:focus {
+    border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+    --tw-ring-color: var(--focus-ring);
+  }
+
+  .nav-link {
+    @apply text-base text-secondary underline-offset-4 transition hover:text-ink hover:underline;
+  }
+
+  .nav-link-active {
+    @apply text-accent;
+  }
+
+  .state-panel-error {
+    @apply rounded-xl border border-red-500/35 bg-red-950/40 px-4 py-3 text-base text-red-200;
+  }
+
+  .state-panel-warning {
+    @apply rounded-xl border border-amber-400/30 bg-amber-950/35 px-4 py-3 text-base text-amber-100;
+  }
+
+  .state-muted {
+    @apply text-base text-secondary;
+  }
 }

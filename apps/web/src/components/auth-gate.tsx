@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
-const PUBLIC_PATHS = new Set(['/login', '/register']);
+const PUBLIC_AUTH_PATHS = new Set(['/login', '/register']);
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -17,22 +17,22 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const completedOnboarding = useGenrePreferencesStore(
     (state) => state.completedOnboarding,
   );
-  const isPublic = PUBLIC_PATHS.has(pathname);
+  const isPublicAuthPath = PUBLIC_AUTH_PATHS.has(pathname);
+  const isLandingPath = pathname === '/';
+  const isPublicPath = isPublicAuthPath || isLandingPath;
 
   useEffect(() => {
     if (!bootstrapped || !genresHydrated) {
       return;
     }
 
-    if (!accessToken && !isPublic) {
+    if (!accessToken && !isPublicPath) {
       router.replace('/login');
       return;
     }
 
-    if (accessToken && isPublic) {
-      router.replace(
-        completedOnboarding ? '/' : '/onboarding/genres',
-      );
+    if (accessToken && isPublicAuthPath) {
+      router.replace(completedOnboarding ? '/' : '/onboarding/genres');
       return;
     }
 
@@ -48,15 +48,21 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     bootstrapped,
     completedOnboarding,
     genresHydrated,
-    isPublic,
+    isPublicAuthPath,
+    isPublicPath,
     pathname,
     router,
   ]);
 
-  // Public auth screens can render immediately; protected routes wait for session.
-  if (!isPublic && (!bootstrapped || !genresHydrated)) {
+  // Login/register can render immediately; landing and protected routes wait
+  // for session bootstrap so authenticated users are not flashed the marketing page.
+  if (isPublicAuthPath) {
+    return children;
+  }
+
+  if (!bootstrapped || !genresHydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-ink/70">
+      <div className="flex min-h-screen items-center justify-center text-lg text-secondary">
         Loading Libris…
       </div>
     );

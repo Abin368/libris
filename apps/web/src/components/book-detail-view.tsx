@@ -207,7 +207,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
               type="button"
               onClick={() => void handleSaveProvider()}
               disabled={busy}
-              className="rounded-md bg-teal px-4 py-2 text-sm font-medium text-paper hover:bg-teal-deep disabled:opacity-60"
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:bg-accent-hover disabled:opacity-60"
             >
               {busy ? 'Saving…' : 'Save to Libris'}
             </button>
@@ -218,7 +218,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
               type="button"
               onClick={() => void handleAddStored()}
               disabled={busy || libraryQuery.isLoading}
-              className="rounded-md bg-teal px-4 py-2 text-sm font-medium text-paper hover:bg-teal-deep disabled:opacity-60"
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:bg-accent-hover disabled:opacity-60"
             >
               {busy ? 'Adding…' : 'Add to My Library'}
             </button>
@@ -229,7 +229,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
               <label className="text-sm text-ink/75">
                 Status
                 <select
-                  className="ml-2 rounded-md border border-ink/15 bg-paper px-2 py-1.5"
+                  className="ml-2 rounded-md border border-ink/15 bg-elevated px-2 py-1.5"
                   value={libraryEntry.status}
                   disabled={busy}
                   onChange={(event) => {

@@ -16,7 +16,7 @@ export function ReviewCard({ review, isOwn = false }: ReviewCardProps) {
   return (
     <article
       className={`space-y-2 border-t border-ink/10 py-4 ${
-        isOwn ? 'bg-teal/5 px-3' : ''
+        isOwn ? 'bg-accent/10 px-3' : ''
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

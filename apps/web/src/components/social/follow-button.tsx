@@ -68,7 +68,7 @@ export function FollowButton({ userId }: FollowButtonProps) {
           type="button"
           disabled={busy || myFollowingQuery.isLoading}
           onClick={() => void onFollow()}
-          className="rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-paper transition hover:opacity-90 disabled:opacity-50"
+          className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-canvas transition hover:opacity-90 disabled:opacity-50"
         >
           Follow
         </button>

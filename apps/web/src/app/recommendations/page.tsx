@@ -46,7 +46,7 @@ export default function RecommendationsPage() {
   const coldStart = forMe.query.data?.coldStart ?? false;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8">
+    <main className="page-shell">
       <SiteHeader greeting="Picks tuned to your Libris activity" />
 
       <section className="space-y-2">

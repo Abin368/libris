@@ -1,10 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useState } from 'react';
 
 import { useUnreadNotificationCount } from '@/hooks/use-notifications';
 import { useAuthStore } from '@/stores/auth-store';
+
+const NAV_ITEMS: Array<{
+  href: string;
+  label: string;
+  showUnreadBadge?: boolean;
+}> = [
+  { href: '/recommendations', label: 'For you' },
+  { href: '/feed', label: 'Feed' },
+  { href: '/notifications', label: 'Notifications', showUnreadBadge: true },
+  { href: '/library', label: 'My Library' },
+  { href: '/onboarding/genres', label: 'Interests' },
+];
 
 export function SiteHeader({
   greeting,
@@ -13,65 +26,73 @@ export function SiteHeader({
 }) {
   const logout = useAuthStore((state) => state.logout);
   const router = useRouter();
+  const pathname = usePathname();
   const unreadQuery = useUnreadNotificationCount();
   const unreadCount = unreadQuery.data?.count ?? 0;
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  async function handleLogout() {
+    await logout();
+    router.replace('/');
+  }
 
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <Link href="/" className="font-display text-4xl tracking-tight text-ink">
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-5">
+      <div className="min-w-0">
+        <Link
+          href="/"
+          className="font-display text-4xl tracking-tight text-ink sm:text-5xl"
+        >
           Libris
         </Link>
         {greeting ? (
-          <p className="mt-1 text-sm text-ink/65">{greeting}</p>
+          <p className="mt-2 text-base text-secondary">{greeting}</p>
         ) : null}
       </div>
-      <nav className="flex items-center gap-3 text-sm">
-        <Link
-          href="/recommendations"
-          className="text-ink/70 underline-offset-4 hover:underline"
-        >
-          For you
-        </Link>
-        <Link
-          href="/feed"
-          className="text-ink/70 underline-offset-4 hover:underline"
-        >
-          Feed
-        </Link>
-        <Link
-          href="/notifications"
-          className="relative text-ink/70 underline-offset-4 hover:underline"
-        >
-          Notifications
-          {unreadCount > 0 ? (
-            <span
-              aria-label={`${unreadCount} unread`}
-              className="ml-1 inline-flex min-w-5 items-center justify-center rounded-md bg-teal px-1.5 py-0.5 text-[11px] font-medium text-paper"
+
+      <button
+        type="button"
+        className="btn-ghost lg:hidden"
+        aria-expanded={menuOpen}
+        aria-controls="app-nav"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        {menuOpen ? 'Close' : 'Menu'}
+      </button>
+
+      <nav
+        id="app-nav"
+        className={`${
+          menuOpen ? 'flex' : 'hidden'
+        } w-full flex-col items-stretch gap-2 lg:flex lg:w-auto lg:flex-row lg:items-center lg:gap-4`}
+        aria-label="App"
+      >
+        {NAV_ITEMS.map((item) => {
+          const active =
+            pathname === item.href || pathname.startsWith(`${item.href}/`);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`nav-link ${active ? 'nav-link-active' : ''}`}
+              onClick={() => setMenuOpen(false)}
             >
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          ) : null}
-        </Link>
-        <Link
-          href="/library"
-          className="text-ink/70 underline-offset-4 hover:underline"
-        >
-          My Library
-        </Link>
-        <Link
-          href="/onboarding/genres"
-          className="text-ink/70 underline-offset-4 hover:underline"
-        >
-          Interests
-        </Link>
+              {item.label}
+              {item.showUnreadBadge && unreadCount > 0 ? (
+                <span
+                  aria-label={`${unreadCount} unread`}
+                  className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-md bg-accent px-1.5 py-0.5 text-xs font-semibold text-canvas"
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              ) : null}
+            </Link>
+          );
+        })}
         <button
           type="button"
-          className="rounded-md border border-ink/15 px-3 py-1.5 text-ink/80 transition hover:border-ink/30"
-          onClick={async () => {
-            await logout();
-            router.replace('/login');
-          }}
+          className="btn-ghost mt-1 lg:mt-0"
+          onClick={() => void handleLogout()}
         >
           Sign out
         </button>

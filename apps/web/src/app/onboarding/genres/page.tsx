@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -56,18 +57,23 @@ export default function GenreOnboardingPage() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-10">
-      <div className="rounded-2xl border border-ink/10 bg-white/85 p-8 shadow-sm backdrop-blur">
-        <p className="font-display text-4xl text-ink">Libris</p>
-        <h1 className="mt-3 text-2xl font-semibold text-ink">
+      <div className="surface-panel">
+        <Link
+          href="/"
+          className="font-display text-4xl tracking-tight text-accent"
+        >
+          Libris
+        </Link>
+        <h1 className="mt-4 text-3xl font-semibold text-ink">
           What do you like to read?
         </h1>
-        <p className="mt-2 text-sm text-ink/65">
+        <p className="mt-3 text-base text-secondary">
           Choose one or more genres. These shape discovery and recommendations.
           Preferences sync to your Libris account so they follow you across
           devices.
         </p>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {SUPPORTED_GENRES.map((genre) => {
             const active = selected.includes(genre.id as GenreId);
             return (
@@ -79,14 +85,18 @@ export default function GenreOnboardingPage() {
                   setError(null);
                   toggleGenre(genre.id);
                 }}
-                className={`rounded-xl border px-3 py-3 text-left text-sm transition ${
+                className={`rounded-xl border px-3.5 py-3.5 text-left text-base transition ${
                   active
-                    ? 'border-teal bg-teal text-paper shadow-sm'
-                    : 'border-ink/15 bg-white text-ink hover:border-teal/40'
+                    ? 'border-accent bg-accent text-canvas shadow-glow-sm'
+                    : 'border-border bg-surface text-ink hover:border-accent/50'
                 }`}
               >
-                <span className="font-medium">{genre.label}</span>
-                <span className="mt-1 block text-[11px] opacity-80">
+                <span className="font-semibold">{genre.label}</span>
+                <span
+                  className={`mt-1 block text-sm ${
+                    active ? 'text-canvas/80' : 'text-muted'
+                  }`}
+                >
                   {active ? 'Selected' : 'Tap to select'}
                 </span>
               </button>
@@ -94,14 +104,14 @@ export default function GenreOnboardingPage() {
           })}
         </div>
 
-        {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
+        {error ? <p className="mt-5 text-base text-red-300">{error}</p> : null}
 
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-8 flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => void continueWithSelection()}
             disabled={busy}
-            className="rounded-lg bg-teal px-4 py-2.5 text-sm font-medium text-paper hover:bg-teal-deep disabled:opacity-60"
+            className="btn-primary"
           >
             {busy ? 'Saving…' : 'Continue'}
           </button>
@@ -109,7 +119,7 @@ export default function GenreOnboardingPage() {
             type="button"
             onClick={() => void skip()}
             disabled={busy}
-            className="rounded-lg border border-ink/15 px-4 py-2.5 text-sm text-ink/75 disabled:opacity-60"
+            className="btn-secondary"
           >
             Skip for now
           </button>

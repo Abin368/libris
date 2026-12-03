@@ -117,7 +117,7 @@ export default function LibraryPage() {
               }}
               className={
                 filter === item.id
-                  ? 'rounded-md bg-teal px-3 py-1.5 text-sm font-medium text-paper'
+                  ? 'rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-canvas'
                   : 'rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/75 hover:border-ink/30'
               }
             >

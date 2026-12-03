@@ -44,7 +44,7 @@ export function ActivityCard({ item }: ActivityCardProps) {
         </div>
 
         {item.book ? (
-          <div className="flex gap-3 rounded-xl border border-ink/10 bg-paper p-3">
+          <div className="flex gap-3 rounded-xl border border-ink/10 bg-elevated p-3">
             {item.book.coverImageUrl ? (
               <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded border border-ink/10">
                 <Image

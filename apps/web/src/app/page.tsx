@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { BookCard } from '@/components/book-card';
 import { BookSection } from '@/components/book-section';
+import { LandingPage } from '@/components/landing/landing-page';
 import { SiteHeader } from '@/components/site-header';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { api, ApiError } from '@/lib/api-client';
@@ -12,6 +13,16 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
 export default function HomePage() {
+  const accessToken = useAuthStore((state) => state.accessToken);
+
+  if (!accessToken) {
+    return <LandingPage />;
+  }
+
+  return <AuthenticatedHomePage />;
+}
+
+function AuthenticatedHomePage() {
   const accessToken = useAuthStore((state) => state.accessToken);
   const discoveryGenresQuery = useGenrePreferencesStore((state) =>
     state.discoveryGenresQuery(),
@@ -34,7 +45,7 @@ export default function HomePage() {
   });
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8">
+    <main className="page-shell">
       <SiteHeader
         greeting={
           selectedGenres.length > 0
@@ -50,21 +61,21 @@ export default function HomePage() {
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
             placeholder="Search by title, author or ISBN"
-            className="w-full rounded-xl border border-ink/10 bg-white/80 px-4 py-3 text-base shadow-sm outline-none ring-teal/30 placeholder:text-ink/40 focus:ring-2"
+            className="input-field rounded-xl px-4 py-3.5"
           />
         </label>
         {searchInput.trim().length > 0 && searchInput.trim().length < 2 ? (
-          <p className="text-sm text-ink/55">Type at least 2 characters to search.</p>
+          <p className="state-muted">Type at least 2 characters to search.</p>
         ) : null}
       </section>
 
       {canSearch ? (
         <section className="space-y-4">
-          <h2 className="font-display text-2xl text-ink">
+          <h2 className="font-display text-3xl text-ink">
             Search results for “{debouncedSearch}”
           </h2>
           {searchQuery.isLoading ? (
-            <p className="text-sm text-ink/60">Searching Google Books…</p>
+            <p className="state-muted">Searching Google Books…</p>
           ) : null}
           {searchQuery.isError ? (
             <ErrorPanel
@@ -77,7 +88,7 @@ export default function HomePage() {
             />
           ) : null}
           {searchQuery.data && searchQuery.data.books.length === 0 ? (
-            <p className="text-sm text-ink/55">No books matched that search.</p>
+            <p className="state-muted">No books matched that search.</p>
           ) : null}
           {searchQuery.data && searchQuery.data.books.length > 0 ? (
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
@@ -91,8 +102,8 @@ export default function HomePage() {
 
       <section className="space-y-6">
         <div>
-          <h2 className="font-display text-3xl text-ink">Discover books</h2>
-          <p className="mt-1 text-sm text-ink/60">
+          <h2 className="font-display text-4xl text-ink">Discover books</h2>
+          <p className="mt-2 text-base text-secondary">
             Provider results stay outside your catalog until you explicitly save
             a book.
           </p>
@@ -100,7 +111,7 @@ export default function HomePage() {
 
         {discoveryQuery.isLoading ? (
           <div className="space-y-3">
-            <div className="h-6 w-48 animate-pulse rounded bg-ink/10" />
+            <div className="h-7 w-48 animate-pulse rounded bg-ink/10" />
             <div className="flex gap-4 overflow-hidden">
               {Array.from({ length: 5 }).map((_, index) => (
                 <div
@@ -124,7 +135,7 @@ export default function HomePage() {
         ) : null}
 
         {discoveryQuery.data && discoveryQuery.data.sections.length === 0 ? (
-          <p className="text-sm text-ink/55">
+          <p className="state-muted">
             No discovery sections matched your interests. Try updating interests
             or leave them empty for the default shelves.
           </p>
@@ -146,12 +157,12 @@ function ErrorPanel({
   onRetry: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+    <div className="state-panel-error">
       <p>{message}</p>
       <button
         type="button"
         onClick={onRetry}
-        className="mt-2 font-medium underline underline-offset-2"
+        className="mt-2 font-semibold text-accent underline underline-offset-2 hover:text-accent-hover"
       >
         Retry
       </button>

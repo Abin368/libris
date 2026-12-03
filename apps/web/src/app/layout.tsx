@@ -18,7 +18,8 @@ const sourceSans = Source_Sans_3({
 
 export const metadata: Metadata = {
   title: 'Libris',
-  description: 'Discover and save books with Libris',
+  description:
+    'Discover your next favourite book, build your personal library and track your reading journey with Libris.',
 };
 
 export default function RootLayout({

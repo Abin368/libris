@@ -81,7 +81,7 @@ export function ReviewForm({
           rows={4}
           disabled={pending}
           placeholder="Share what stood out — or leave blank for a rating only."
-          className="w-full rounded-md border border-ink/15 bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-teal"
+          className="w-full rounded-md border border-ink/15 bg-elevated px-3 py-2 text-sm text-ink outline-none focus:border-accent"
         />
         <span className="block text-xs text-ink/50">
           {reviewText.trim().length}/{MAX_REVIEW_TEXT_LENGTH}
@@ -92,7 +92,7 @@ export function ReviewForm({
         <button
           type="submit"
           disabled={pending || rating < 1}
-          className="rounded-md bg-teal px-4 py-2 text-sm font-medium text-paper hover:bg-teal-deep disabled:opacity-60"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:bg-accent-hover disabled:opacity-60"
         >
           {pending
             ? 'Saving…'
