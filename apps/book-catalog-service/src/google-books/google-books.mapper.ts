@@ -9,13 +9,19 @@ export function normalizeIsbn(value: string): string {
   return value.replace(/[\s-]/g, '');
 }
 
-/** Target zoom for soft Google Books thumbnails (~575px wide). */
-const UPGRADED_COVER_ZOOM = '3';
+/**
+ * Safe zoom for search/list thumbnails. Higher zooms (2+) often return a
+ * ~575×92 title strip or blank placeholder (HTTP 200) for volumes without a
+ * full front-cover preview; CSS object-cover then crops those into illegible
+ * letter fragments. Keep zoom=1 and let callers prefer larger imageLinks when
+ * Google actually supplies them.
+ */
+const SAFE_COVER_ZOOM = '1';
 
-/** Tiny list/search thumbnails Google commonly returns. */
+/** Soft list/search zooms Google commonly returns; normalize these to zoom=1. */
 const SMALL_COVER_ZOOMS = new Set(['1', '5']);
 
-/** Larger zooms already suitable for UI; never downgrade these. */
+/** Larger zooms from explicit imageLinks (small/medium/large); leave alone. */
 const PRESERVED_COVER_ZOOMS = new Set(['2', '3', '4', '6']);
 
 /**
@@ -76,8 +82,12 @@ function isGoogleBooksCoverImageUrl(parsed: URL): boolean {
 }
 
 /**
- * Raise soft Google Books cover zooms (1 / 5 / missing) to zoom=3. Leaves other
- * hosts and already-large zooms untouched; preserves unrelated query params.
+ * Normalize soft Google Books cover URLs for UI use:
+ * - force https-safe callers already ran preferHttpsCoverUrl
+ * - map tiny zooms (1 / 5 / missing) to zoom=1 (do NOT raise to 2/3 — those
+ *   frequently return horizontal placeholder strips)
+ * - strip edge=curl (decorative curl that crops useful cover area)
+ * - leave explicit larger imageLinks zooms (2–6, 0) and other hosts alone
  */
 export function upgradeGoogleBooksCoverZoom(url: string): string {
   try {
@@ -86,20 +96,25 @@ export function upgradeGoogleBooksCoverZoom(url: string): string {
       return url;
     }
 
-    const zoom = parsed.searchParams.get('zoom');
-    if (zoom === null) {
-      parsed.searchParams.set('zoom', UPGRADED_COVER_ZOOM);
-      return parsed.toString();
+    let changed = false;
+    if (parsed.searchParams.has('edge')) {
+      parsed.searchParams.delete('edge');
+      changed = true;
     }
-    if (SMALL_COVER_ZOOMS.has(zoom)) {
-      parsed.searchParams.set('zoom', UPGRADED_COVER_ZOOM);
-      return parsed.toString();
+
+    const zoom = parsed.searchParams.get('zoom');
+    if (zoom === null || SMALL_COVER_ZOOMS.has(zoom)) {
+      if (zoom !== SAFE_COVER_ZOOM) {
+        parsed.searchParams.set('zoom', SAFE_COVER_ZOOM);
+        changed = true;
+      }
+      return changed ? parsed.toString() : url;
     }
     if (PRESERVED_COVER_ZOOMS.has(zoom) || zoom === '0') {
-      return url;
+      return changed ? parsed.toString() : url;
     }
-    // Unknown zoom values: leave as returned by Google.
-    return url;
+    // Unknown zoom values: leave zoom as returned by Google.
+    return changed ? parsed.toString() : url;
   } catch {
     return url;
   }

@@ -1,8 +1,12 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BookSection } from '@/components/book-section';
 import type { DiscoverySection } from '@/lib/types';
+
+afterEach(() => {
+  cleanup();
+});
 
 vi.mock('@/components/book-card', () => ({
   BookCard: ({ book }: { book: { title: string } }) => (
@@ -10,9 +14,25 @@ vi.mock('@/components/book-card', () => ({
   ),
 }));
 
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 const section: DiscoverySection = {
-  id: 'fiction',
-  title: 'Fiction',
+  id: 'mystery-thriller',
+  title: 'Mystery and Thriller',
   status: 'ok',
   books: [
     {
@@ -23,7 +43,7 @@ const section: DiscoverySection = {
       publisher: null,
       publishedDate: '2001',
       pageCount: null,
-      categories: ['Fiction'],
+      categories: ['Mystery'],
       language: 'en',
       coverImageUrl: null,
       isbn10: null,
@@ -37,7 +57,7 @@ const section: DiscoverySection = {
       publisher: null,
       publishedDate: '2002',
       pageCount: null,
-      categories: ['Fiction'],
+      categories: ['Thriller'],
       language: 'en',
       coverImageUrl: 'https://books.google.com/b.jpg',
       isbn10: null,
@@ -53,5 +73,11 @@ describe('BookSection', () => {
     expect(grid).toBeTruthy();
     expect(grid?.className).not.toContain('overflow-x-auto');
     expect(screen.getAllByTestId('book-card')).toHaveLength(2);
+  });
+
+  it('links View more to the category discovery route', () => {
+    render(<BookSection section={section} />);
+    const link = screen.getAllByRole('link', { name: 'View more' })[0];
+    expect(link?.getAttribute('href')).toBe('/discover/mystery');
   });
 });

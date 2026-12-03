@@ -1,0 +1,87 @@
+'use client';
+
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useMemo, useRef } from 'react';
+
+import { api, ApiError } from '@/lib/api-client';
+import {
+  flattenInfiniteSearchPages,
+  nextSearchStartIndex,
+} from '@/lib/book-search';
+import {
+  DISCOVERY_CATEGORY_PAGE_SIZE,
+  GOOGLE_BOOKS_MAX_RESULTS_PER_PAGE,
+} from '@/lib/discovery-categories';
+import { useAuthStore } from '@/stores/auth-store';
+
+export const bookSearchKeys = {
+  all: ['search'] as const,
+  infinite: (q: string, pageSize: number) =>
+    [...bookSearchKeys.all, 'infinite', q, pageSize] as const,
+};
+
+export function useInfiniteBookSearch(
+  query: string | undefined,
+  pageSize = DISCOVERY_CATEGORY_PAGE_SIZE,
+) {
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const trimmed = query?.trim() ?? '';
+  const enabled = Boolean(accessToken) && trimmed.length > 0;
+  const clampedPageSize = Math.min(
+    Math.max(1, pageSize),
+    GOOGLE_BOOKS_MAX_RESULTS_PER_PAGE,
+  );
+  const fetchLockRef = useRef(false);
+
+  const result = useInfiniteQuery({
+    queryKey: bookSearchKeys.infinite(trimmed, clampedPageSize),
+    enabled,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api.search(trimmed, pageParam, clampedPageSize),
+    getNextPageParam: (lastPage, _pages, lastPageParam) =>
+      nextSearchStartIndex(lastPage, lastPageParam, clampedPageSize),
+    // Manual Retry on the category page; avoid silent background retries.
+    retry: false,
+  });
+
+  const books = useMemo(
+    () => flattenInfiniteSearchPages(result.data?.pages),
+    [result.data?.pages],
+  );
+
+  const totalItems = result.data?.pages[0]?.totalItems ?? 0;
+  const isFetchingMore = result.isFetchingNextPage;
+  const canFetchMore = Boolean(result.hasNextPage) && !isFetchingMore;
+  const isInitialLoading = result.isLoading;
+  const isError = result.isError;
+  const error = result.error as ApiError | Error | null;
+
+  return {
+    books,
+    totalItems,
+    isInitialLoading,
+    isFetchingMore,
+    canFetchMore,
+    hasNextPage: Boolean(result.hasNextPage),
+    isError,
+    error,
+    fetchMore: async () => {
+      if (
+        !result.hasNextPage ||
+        result.isFetchingNextPage ||
+        fetchLockRef.current
+      ) {
+        return;
+      }
+      fetchLockRef.current = true;
+      try {
+        await result.fetchNextPage();
+      } finally {
+        fetchLockRef.current = false;
+      }
+    },
+    refetch: () => result.refetch(),
+    query: result,
+  };
+}

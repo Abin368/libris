@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { BookCard } from '@/components/book-card';
 import { BookSection } from '@/components/book-section';
@@ -9,6 +9,7 @@ import { LandingPage } from '@/components/landing/landing-page';
 import { SiteHeader } from '@/components/site-header';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { api, ApiError } from '@/lib/api-client';
+import { classifySearchQuery } from '@/lib/isbn';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
@@ -30,7 +31,11 @@ function AuthenticatedHomePage() {
   const selectedGenres = useGenrePreferencesStore((state) => state.genres);
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebouncedValue(searchInput.trim(), 400);
-  const canSearch = debouncedSearch.length >= 2;
+  const searchClassification = useMemo(
+    () => classifySearchQuery(debouncedSearch),
+    [debouncedSearch],
+  );
+  const canSearch = searchClassification.displayQuery.length >= 2;
 
   const discoveryQuery = useQuery({
     queryKey: ['discovery', discoveryGenresQuery ?? 'default'],
@@ -39,10 +44,13 @@ function AuthenticatedHomePage() {
   });
 
   const searchQuery = useQuery({
-    queryKey: ['search', debouncedSearch],
-    queryFn: () => api.search(debouncedSearch),
+    queryKey: ['search', searchClassification.apiQuery],
+    queryFn: () => api.search(searchClassification.apiQuery),
     enabled: Boolean(accessToken) && canSearch,
   });
+
+  const showEmpty =
+    searchQuery.data !== undefined && searchQuery.data.books.length === 0;
 
   return (
     <main className="page-shell-wide">
@@ -67,12 +75,18 @@ function AuthenticatedHomePage() {
         {searchInput.trim().length > 0 && searchInput.trim().length < 2 ? (
           <p className="state-muted">Type at least 2 characters to search.</p>
         ) : null}
+        {canSearch && searchClassification.kind === 'invalid-isbn' ? (
+          <p className="state-muted" role="status">
+            That does not look like a valid ISBN-10 or ISBN-13. Check the digits,
+            or keep searching by title or author — ISBN is optional.
+          </p>
+        ) : null}
       </section>
 
       {canSearch ? (
         <section className="space-y-4">
           <h2 className="font-display text-3xl text-ink">
-            Search results for “{debouncedSearch}”
+            Search results for “{searchClassification.displayQuery}”
           </h2>
           {searchQuery.isLoading ? (
             <p className="state-muted">Searching Google Books…</p>
@@ -87,8 +101,8 @@ function AuthenticatedHomePage() {
               onRetry={() => void searchQuery.refetch()}
             />
           ) : null}
-          {searchQuery.data && searchQuery.data.books.length === 0 ? (
-            <p className="state-muted">No books matched that search.</p>
+          {showEmpty ? (
+            <SearchEmptyState kind={searchClassification.kind} />
           ) : null}
           {searchQuery.data && searchQuery.data.books.length > 0 ? (
             <div className="book-discovery-grid">
@@ -146,6 +160,47 @@ function AuthenticatedHomePage() {
         ))}
       </section>
     </main>
+  );
+}
+
+function SearchEmptyState({
+  kind,
+}: {
+  kind: 'text' | 'isbn' | 'invalid-isbn';
+}) {
+  if (kind === 'isbn') {
+    return (
+      <div className="space-y-2" role="status">
+        <p className="state-muted">
+          No books matched that ISBN in Google Books. An ISBN identifies a
+          specific edition, but a match is not guaranteed for every number.
+        </p>
+      </div>
+    );
+  }
+
+  if (kind === 'invalid-isbn') {
+    return (
+      <div className="space-y-2" role="status">
+        <p className="state-muted">
+          No books matched that search. If you meant an ISBN, double-check the
+          ISBN-10 or ISBN-13 digits — an ISBN identifies a specific book edition.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2" role="status">
+      <p className="state-muted">
+        We couldn&apos;t find a matching book. Try searching with its ISBN-10 or
+        ISBN-13 for a more accurate result.
+      </p>
+      <p className="state-muted text-sm">
+        An ISBN identifies a specific book edition. Title and author search still
+        work — ISBN is optional and does not guarantee a result.
+      </p>
+    </div>
   );
 }
 

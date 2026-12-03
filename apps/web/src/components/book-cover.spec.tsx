@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BookCover } from '@/components/book-cover';
@@ -11,12 +18,23 @@ vi.mock('next/image', () => ({
   default: ({
     alt,
     onError,
+    onLoad,
+    src,
   }: {
     alt: string;
+    src: string;
     onError?: () => void;
+    onLoad?: (event: { currentTarget: HTMLImageElement }) => void;
   }) => (
     // eslint-disable-next-line @next/next/no-img-element
-    <img alt={alt} data-testid="cover-image" onError={onError} />
+    <img
+      alt={alt}
+      src={src}
+      data-testid="cover-image"
+      data-src={src}
+      onError={onError}
+      onLoad={(event) => onLoad?.(event)}
+    />
   ),
 }));
 
@@ -55,6 +73,35 @@ describe('BookCover', () => {
     fireEvent.error(within(container).getByTestId('cover-image'));
     expect(within(container).getByText('Libris')).toBeTruthy();
     expect(within(container).getByText('Broken Cover')).toBeTruthy();
+  });
+
+  it('retries zoom=1 when Google returns a horizontal strip', async () => {
+    const zoom3 =
+      'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=3&source=gbs_api';
+    const { container } = render(
+      <BookCover
+        title="Harry Potter and the Deathly Hallows"
+        authors={['J. K. Rowling']}
+        coverImageUrl={zoom3}
+      />,
+    );
+
+    const image = within(container).getByTestId('cover-image');
+    Object.defineProperty(image, 'naturalWidth', {
+      configurable: true,
+      value: 575,
+    });
+    Object.defineProperty(image, 'naturalHeight', {
+      configurable: true,
+      value: 92,
+    });
+    fireEvent.load(image);
+
+    await waitFor(() => {
+      const retried = within(container).getByTestId('cover-image');
+      expect(retried.getAttribute('src')).toContain('zoom=1');
+      expect(retried.getAttribute('src')).not.toContain('zoom=3');
+    });
   });
 
   it('clamps long titles in the fallback', () => {

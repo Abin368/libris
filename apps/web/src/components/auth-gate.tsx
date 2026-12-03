@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { BackToTopHost } from '@/components/back-to-top-host';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
@@ -68,5 +69,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return children;
+  return (
+    <>
+      {children}
+      <BackToTopHost />
+    </>
+  );
 }

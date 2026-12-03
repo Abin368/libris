@@ -44,34 +44,41 @@ describe('preferHttpsCoverUrl', () => {
 
 describe('upgradeGoogleBooksCoverZoom', () => {
   const coverBase =
-    'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api';
+    'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&source=gbs_api';
 
-  it('upgrades zoom=1 to zoom=3 and keeps unrelated params', () => {
-    expect(upgradeGoogleBooksCoverZoom(`${coverBase}&zoom=1`)).toBe(
-      `${coverBase}&zoom=3`,
-    );
+  it('keeps zoom=1 and strips edge=curl', () => {
+    expect(
+      upgradeGoogleBooksCoverZoom(
+        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api&zoom=1',
+      ),
+    ).toBe(`${coverBase}&zoom=1`);
   });
 
-  it('upgrades zoom=5 to zoom=3', () => {
-    expect(upgradeGoogleBooksCoverZoom(`${coverBase}&zoom=5`)).toBe(
-      `${coverBase}&zoom=3`,
-    );
+  it('normalizes zoom=5 down to zoom=1 and strips edge=curl', () => {
+    expect(
+      upgradeGoogleBooksCoverZoom(
+        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api&zoom=5',
+      ),
+    ).toBe(`${coverBase}&zoom=1`);
   });
 
-  it('sets zoom=3 when zoom is missing on a recognized cover URL', () => {
+  it('sets zoom=1 when zoom is missing on a recognized cover URL', () => {
     expect(
       upgradeGoogleBooksCoverZoom(
         'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1',
       ),
     ).toBe(
-      'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=3',
+      'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=1',
     );
   });
 
-  it('preserves existing zoom values 2, 3, 4 and 6', () => {
+  it('preserves existing zoom values 2, 3, 4 and 6 while stripping edge', () => {
     for (const zoom of ['2', '3', '4', '6'] as const) {
-      const url = `${coverBase}&zoom=${zoom}`;
-      expect(upgradeGoogleBooksCoverZoom(url)).toBe(url);
+      expect(
+        upgradeGoogleBooksCoverZoom(
+          `https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api&zoom=${zoom}`,
+        ),
+      ).toBe(`${coverBase}&zoom=${zoom}`);
     }
   });
 
@@ -127,13 +134,13 @@ describe('mapGoogleVolume', () => {
       categories: ['Computers'],
       language: 'en',
       coverImageUrl:
-        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=3',
+        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=1',
       isbn10: '0135957052',
       isbn13: '9780135957059',
     });
   });
 
-  it('upgrades http thumbnail zoom=1 to https zoom=3', () => {
+  it('upgrades http thumbnail zoom=1 to https zoom=1 and strips edge=curl', () => {
     expect(
       mapGoogleVolume({
         id: 'vol-zoom',
@@ -146,7 +153,7 @@ describe('mapGoogleVolume', () => {
         },
       })?.coverImageUrl,
     ).toBe(
-      'https://books.google.com/books/content?id=vol-zoom&printsec=frontcover&img=1&zoom=3&edge=curl',
+      'https://books.google.com/books/content?id=vol-zoom&printsec=frontcover&img=1&zoom=1',
     );
   });
 

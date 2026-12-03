@@ -1,11 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { BookCover } from '@/components/book-cover';
+import { OverflowMenu } from '@/components/overflow-menu';
 import { ReportCoverIssueDialog } from '@/components/report-cover-issue-dialog';
-import { useSaveProviderBookToLibrary } from '@/hooks/use-library';
+import {
+  useLibraryProviderVolumeIdSet,
+  useSaveProviderBookToLibrary,
+} from '@/hooks/use-library';
 import { ApiError } from '@/lib/api-client';
 import type { ProviderBook } from '@/lib/types';
 
@@ -16,6 +20,45 @@ interface BookCardProps {
   /** When set, enables “Report cover issue” against a stored catalog book. */
   catalogBookId?: string;
   showReportCover?: boolean;
+  /** When false, hides the compact save-to-library control (library-owned cards). */
+  showSaveAction?: boolean;
+}
+
+function AddToLibraryIcon({ checked }: { checked: boolean }) {
+  if (checked) {
+    return (
+      <svg
+        viewBox="0 0 20 20"
+        fill="none"
+        aria-hidden="true"
+        className="h-4 w-4"
+      >
+        <path
+          d="M16.5 5.5 8.25 14 3.5 9.4"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path
+        d="M10 4v12M4 10h12"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
 export function BookCard({
@@ -24,10 +67,23 @@ export function BookCard({
   detailHref,
   catalogBookId,
   showReportCover = true,
+  showSaveAction = true,
 }: BookCardProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [locallySaved, setLocallySaved] = useState(false);
   const saveMutation = useSaveProviderBookToLibrary();
+  const libraryVolumes = useLibraryProviderVolumeIdSet();
+
+  const inLibrary =
+    locallySaved ||
+    Boolean(libraryVolumes.data?.has(book.providerVolumeId));
+
+  useEffect(() => {
+    if (libraryVolumes.data?.has(book.providerVolumeId)) {
+      setLocallySaved(true);
+    }
+  }, [book.providerVolumeId, libraryVolumes.data]);
 
   const href =
     detailHref ??
@@ -35,20 +91,111 @@ export function BookCard({
   const authors =
     book.authors.length > 0 ? book.authors.join(', ') : 'Unknown author';
 
+  const canReport =
+    showReportCover && Boolean(catalogBookId || book.providerVolumeId);
+
+  function handleSave() {
+    if (inLibrary || saveMutation.isPending) {
+      return;
+    }
+    setMessage(null);
+    const previousSaved = locallySaved;
+    setLocallySaved(true);
+    saveMutation.mutate(book.providerVolumeId, {
+      onSuccess(result) {
+        setLocallySaved(true);
+        setMessage(
+          result.alreadyInLibrary
+            ? 'Already in your library'
+            : 'Added to your library',
+        );
+      },
+      onError(error) {
+        setLocallySaved(previousSaved);
+        if (error instanceof ApiError && error.status === 502) {
+          setMessage(
+            'Catalog saved, but library add failed. Try again to finish.',
+          );
+          return;
+        }
+        setMessage(
+          error instanceof ApiError
+            ? error.message
+            : 'Could not save this book',
+        );
+      },
+    });
+  }
+
   return (
     <article className="group flex h-full min-w-0 flex-col">
-      <Link
-        href={href}
-        className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
-      >
-        <BookCover
-          title={book.title}
-          authors={book.authors}
-          coverImageUrl={book.coverImageUrl}
-          categories={book.categories}
-          sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
-        />
-      </Link>
+      <div className="relative">
+        <Link
+          href={href}
+          className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
+        >
+          <BookCover
+            title={book.title}
+            authors={book.authors}
+            coverImageUrl={book.coverImageUrl}
+            categories={book.categories}
+            sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
+          />
+        </Link>
+
+        {showSaveAction || canReport ? (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-1.5">
+            {canReport ? (
+              <div className="pointer-events-auto">
+                <OverflowMenu
+                  label={`More actions for ${book.title}`}
+                  items={[
+                    {
+                      id: 'report-cover',
+                      label: 'Report cover',
+                      onSelect: () => setReportOpen(true),
+                    },
+                  ]}
+                />
+              </div>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+            {showSaveAction ? (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  handleSave();
+                }}
+                disabled={saveMutation.isPending}
+                aria-label={
+                  inLibrary ? 'In your library' : 'Add to library'
+                }
+                title={inLibrary ? 'In your library' : 'Add to library'}
+                aria-pressed={inLibrary}
+                className={`pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md shadow-sm ring-1 backdrop-blur-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+                  inLibrary
+                    ? 'bg-accent text-canvas ring-accent/70'
+                    : 'bg-canvas/85 text-ink ring-border/80 hover:bg-canvas hover:text-accent'
+                }`}
+              >
+                {saveMutation.isPending ? (
+                  <span
+                    className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AddToLibraryIcon checked={inLibrary} />
+                )}
+              </button>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+          </div>
+        ) : null}
+      </div>
 
       <div className="mt-2 flex min-h-0 flex-1 flex-col">
         <Link href={href} className="block min-h-[3.5rem]">
@@ -59,51 +206,18 @@ export function BookCard({
         </Link>
 
         <div className="mt-auto flex flex-col gap-1.5 pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMessage(null);
-              saveMutation.mutate(book.providerVolumeId, {
-                onSuccess(result) {
-                  setMessage(
-                    result.alreadyInLibrary
-                      ? 'Already in your library'
-                      : 'Added to your library',
-                  );
-                },
-                onError(error) {
-                  if (error instanceof ApiError && error.status === 502) {
-                    setMessage(
-                      'Catalog saved, but library add failed. Try again to finish.',
-                    );
-                    return;
-                  }
-                  setMessage(
-                    error instanceof ApiError
-                      ? error.message
-                      : 'Could not save this book',
-                  );
-                },
-              });
-            }}
-            disabled={saveMutation.isPending}
-            className="w-full rounded-md bg-accent px-2 py-2 text-sm font-semibold text-canvas transition hover:bg-accent-hover disabled:opacity-60"
-          >
-            {saveMutation.isPending ? 'Saving…' : 'Save to Libris'}
-          </button>
-
-          {showReportCover ? (
-            <button
-              type="button"
-              onClick={() => setReportOpen(true)}
-              className="w-full rounded-md border border-border px-2 py-1.5 text-xs font-medium text-secondary transition hover:border-accent/40 hover:text-ink"
-            >
-              Report cover issue
-            </button>
-          ) : null}
-
           {message ? (
-            <p className="text-sm leading-snug text-secondary">{message}</p>
+            <p
+              className={`text-sm leading-snug ${
+                message.toLowerCase().includes('fail') ||
+                message.toLowerCase().includes('could not')
+                  ? 'text-red-300'
+                  : 'text-secondary'
+              }`}
+              role="status"
+            >
+              {message}
+            </p>
           ) : null}
           {explanation ? (
             <p className="text-sm leading-snug text-secondary">{explanation}</p>
@@ -111,7 +225,7 @@ export function BookCard({
         </div>
       </div>
 
-      {showReportCover ? (
+      {canReport ? (
         <ReportCoverIssueDialog
           open={reportOpen}
           onClose={() => setReportOpen(false)}

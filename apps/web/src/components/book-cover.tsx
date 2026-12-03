@@ -1,7 +1,12 @@
 'use client';
 
 import Image from 'next/image';
-import { useState } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
+
+import {
+  googleBooksSafeCoverUrl,
+  isUsableCoverAspect,
+} from '@/lib/google-books-cover';
 
 export interface BookCoverProps {
   title: string;
@@ -17,6 +22,10 @@ export interface BookCoverProps {
  * Renders a book cover image with a designed Libris fallback when the URL is
  * missing or the image fails to load. Layout size is controlled by the parent
  * (typically `aspect-[2/3]`).
+ *
+ * Google Books sometimes returns a ~575×92 title strip at higher zoom levels
+ * (HTTP 200). object-cover then crops that into illegible letter fragments or
+ * a blank white panel. When that happens we retry zoom=1, then fall back.
  */
 export function BookCover({
   title,
@@ -27,8 +36,30 @@ export function BookCover({
   sizes = '200px',
   priority = false,
 }: BookCoverProps) {
+  const [activeUrl, setActiveUrl] = useState<string | null>(
+    coverImageUrl ?? null,
+  );
   const [failed, setFailed] = useState(false);
-  const showImage = Boolean(coverImageUrl) && !failed;
+
+  useEffect(() => {
+    setActiveUrl(coverImageUrl ?? null);
+    setFailed(false);
+  }, [coverImageUrl]);
+
+  const showImage = Boolean(activeUrl) && !failed;
+
+  function handleImageLoad(event: SyntheticEvent<HTMLImageElement>) {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (isUsableCoverAspect(naturalWidth, naturalHeight)) {
+      return;
+    }
+    const safer = activeUrl ? googleBooksSafeCoverUrl(activeUrl) : null;
+    if (safer && safer !== activeUrl) {
+      setActiveUrl(safer);
+      return;
+    }
+    setFailed(true);
+  }
 
   return (
     <div
@@ -37,14 +68,23 @@ export function BookCover({
     >
       {showImage ? (
         <Image
-          src={coverImageUrl!}
+          key={activeUrl}
+          src={activeUrl!}
           alt={`Cover of ${title}`}
           fill
           className="object-cover"
           sizes={sizes}
           unoptimized
           priority={priority}
-          onError={() => setFailed(true)}
+          onLoad={handleImageLoad}
+          onError={() => {
+            const safer = activeUrl ? googleBooksSafeCoverUrl(activeUrl) : null;
+            if (safer && safer !== activeUrl) {
+              setActiveUrl(safer);
+              return;
+            }
+            setFailed(true);
+          }}
         />
       ) : (
         <BookCoverFallback

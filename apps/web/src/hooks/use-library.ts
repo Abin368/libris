@@ -26,6 +26,8 @@ export const libraryKeys = {
   entry: (id: string) => [...libraryKeys.all, 'entry', id] as const,
   byBookId: (bookId: string) =>
     [...libraryKeys.all, 'byBookId', bookId] as const,
+  providerVolumeIds: () =>
+    [...libraryKeys.all, 'providerVolumeIds'] as const,
 };
 
 function useHasAccessToken(): boolean {
@@ -60,6 +62,63 @@ export function useLibraryCounts(
     queryFn: () => api.libraryCounts(),
     enabled,
     ...options,
+  });
+}
+
+/**
+ * Builds a Set of Google Books volume IDs currently in the user's library.
+ * Used by discovery cards to show the checked “in library” state without
+ * creating duplicate entries. Cached; invalidated with other library queries.
+ */
+export function useLibraryProviderVolumeIdSet() {
+  const enabled = useHasAccessToken();
+
+  return useQuery({
+    queryKey: libraryKeys.providerVolumeIds(),
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<Set<string>> => {
+      const pageSize = 100;
+      let offset = 0;
+      let total = Number.POSITIVE_INFINITY;
+      const bookIds: string[] = [];
+      const seenBookIds = new Set<string>();
+
+      while (offset < total) {
+        const page = await api.listLibrary({
+          limit: pageSize,
+          offset,
+        });
+        total = page.total;
+        for (const item of page.items) {
+          if (!seenBookIds.has(item.bookId)) {
+            seenBookIds.add(item.bookId);
+            bookIds.push(item.bookId);
+          }
+        }
+        if (page.items.length === 0) {
+          break;
+        }
+        offset += page.items.length;
+      }
+
+      const volumes = new Set<string>();
+      const chunkSize = 8;
+      for (let index = 0; index < bookIds.length; index += chunkSize) {
+        const chunk = bookIds.slice(index, index + chunkSize);
+        const books = await Promise.all(
+          chunk.map((bookId) =>
+            api.storedBook(bookId).catch(() => null),
+          ),
+        );
+        for (const book of books) {
+          if (book?.providerVolumeId) {
+            volumes.add(book.providerVolumeId);
+          }
+        }
+      }
+      return volumes;
+    },
   });
 }
 
@@ -116,10 +175,21 @@ export function useAddToLibrary() {
 }
 
 export function useSaveProviderBookToLibrary() {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateLibrary();
   return useMutation({
     mutationFn: (volumeId: string) => api.saveProviderBookToLibrary(volumeId),
-    onSuccess: () => invalidate(),
+    onSuccess: (_result, volumeId) => {
+      queryClient.setQueryData(
+        libraryKeys.providerVolumeIds(),
+        (previous: Set<string> | undefined) => {
+          const next = new Set(previous ?? []);
+          next.add(volumeId);
+          return next;
+        },
+      );
+      invalidate();
+    },
   });
 }
 
