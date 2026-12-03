@@ -28,6 +28,7 @@ describe('Profiles (e2e)', () => {
     'createdAt',
     'displayName',
     'id',
+    'preferredGenres',
     'updatedAt',
   ];
 
@@ -140,6 +141,7 @@ describe('Profiles (e2e)', () => {
         displayName: null,
         bio: null,
         avatarUrl: null,
+        preferredGenres: [],
       });
       expect(new Date(response.body.createdAt).toISOString()).toBe(
         response.body.createdAt,
@@ -635,6 +637,7 @@ describe('Profiles (e2e)', () => {
           displayName: 'Reader One',
           bio: 'I like books.',
           avatarUrl: 'https://cdn.example.com/avatars/1.png',
+          preferredGenres: [],
           createdAt: response.body.createdAt,
           updatedAt: response.body.updatedAt,
         },
@@ -667,6 +670,7 @@ describe('Profiles (e2e)', () => {
         displayName: 'Stable Name',
         bio: 'New Bio',
         avatarUrl: 'https://example.com/keep.png',
+        preferredGenres: [],
         createdAt: updated.body.createdAt,
         updatedAt: updated.body.updatedAt,
       });
@@ -745,6 +749,7 @@ describe('Profiles (e2e)', () => {
           displayName: 'Abin',
           bio: null,
           avatarUrl: null,
+          preferredGenres: [],
           createdAt: response.body.createdAt,
           updatedAt: response.body.updatedAt,
         },
@@ -765,6 +770,7 @@ describe('Profiles (e2e)', () => {
         displayName: null,
         bio: null,
         avatarUrl: null,
+        preferredGenres: [],
       });
       const stored = await storedProfile(userId);
       expect(stored).not.toBeNull();
@@ -987,6 +993,7 @@ describe('Profiles (e2e)', () => {
         'bio',
         'createdAt',
         'displayName',
+        'preferredGenres',
         'updatedAt',
       ]);
 

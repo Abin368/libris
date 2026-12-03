@@ -290,6 +290,30 @@ describe('ReviewsService', () => {
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
+  it('lists my ratings with pagination for recommendation signals', async () => {
+    const rows = [
+      review(),
+      review({ id: '33333333-3333-7333-8333-333333333333' }),
+    ];
+    prisma.$transaction.mockResolvedValueOnce([2, rows]);
+
+    const result = await service.listMine(userId, { limit: 20, offset: 0 });
+
+    expect(prisma.bookReview.count).toHaveBeenCalledWith({ where: { userId } });
+    expect(prisma.bookReview.findMany).toHaveBeenCalledWith({
+      where: { userId },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+      skip: 0,
+    });
+    expect(result).toEqual({
+      items: rows,
+      total: 2,
+      limit: 20,
+      offset: 0,
+    });
+  });
+
   it('scopes getMine to the authenticated user and optional book', async () => {
     prisma.bookReview.findFirst.mockResolvedValue(review());
     await service.getMine(userId, { bookId });

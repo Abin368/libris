@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateReviewDto } from './dto/create-review.dto.js';
 import type {
   ListBookReviewsQuery,
+  ListMyRatingsQuery,
   MyReviewQuery,
 } from './dto/review-params.dto.js';
 import {
@@ -173,6 +174,38 @@ export class ReviewsService {
     return this.prisma.bookReview.findFirst({
       where: { userId, bookId: query.bookId },
     });
+  }
+
+  /**
+   * Paginated ratings for one user (JWT subject). Includes rating-only rows.
+   * Ordered newest `updatedAt` first for stable preference sampling.
+   */
+  async listMine(
+    userId: string,
+    query: ListMyRatingsQuery,
+  ): Promise<{
+    items: BookReview[];
+    total: number;
+    limit: number;
+    offset: number;
+  }> {
+    const where = { userId };
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.bookReview.count({ where }),
+      this.prisma.bookReview.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: query.limit,
+        skip: query.offset,
+      }),
+    ]);
+
+    return {
+      items,
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    };
   }
 
   async update(

@@ -1,0 +1,42 @@
+// Prisma schema for the Recommendation Service database (recommendation_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model RecommendationCache {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userId     String @map("user_id") @db.Uuid
+  kind       String
+  contextKey String @map("context_key")
+  payload    Json   @db.JsonB
+
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([userId, kind, contextKey])
+  @@index([expiresAt])
+  @@map("recommendation_cache")
+}
+
+model BookPopularitySnapshot {
+  bookId String @id @map("book_id") @db.Uuid
+
+  ratingCount     Int   @map("rating_count")
+  averageRating   Float @map("average_rating")
+  popularityScore Float @map("popularity_score")
+  sampledAt       DateTime @map("sampled_at") @db.Timestamptz(3)
+
+  @@index([popularityScore])
+  @@map("book_popularity_snapshots")
+}

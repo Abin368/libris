@@ -16,7 +16,11 @@ const OCCURRED_AT = new Date('2026-11-30T10:15:00.050Z');
 
 describe('UserProfileUpdated.v1 event contract', () => {
   it('builds the complete typed payload with an explicit profile snapshot', () => {
-    const changedFields: ProfileMutableField[] = ['displayName', 'bio'];
+    const changedFields: ProfileMutableField[] = [
+      'displayName',
+      'bio',
+      'preferredGenres',
+    ];
 
     const payload = buildUserProfileUpdatedPayload({
       eventId: EVENT_ID,
@@ -29,6 +33,7 @@ describe('UserProfileUpdated.v1 event contract', () => {
         displayName: 'Reader One',
         bio: 'I like books.',
         avatarUrl: 'https://cdn.example.com/avatars/1.png',
+        preferredGenres: ['fantasy', 'mystery'],
         createdAt: CREATED_AT,
         updatedAt: UPDATED_AT,
       },
@@ -47,12 +52,13 @@ describe('UserProfileUpdated.v1 event contract', () => {
       aggregateId: USER_ID,
       userId: USER_ID,
       profileVersion: 3,
-      changedFields: ['displayName', 'bio'],
+      changedFields: ['displayName', 'bio', 'preferredGenres'],
       created: false,
       profile: {
         displayName: 'Reader One',
         bio: 'I like books.',
         avatarUrl: 'https://cdn.example.com/avatars/1.png',
+        preferredGenres: ['fantasy', 'mystery'],
         createdAt: '2026-11-29T18:30:00.000Z',
         updatedAt: '2026-11-30T10:15:00.000Z',
       },
@@ -65,6 +71,7 @@ describe('UserProfileUpdated.v1 event contract', () => {
       displayName: 'Reader',
       bio: null,
       avatarUrl: null,
+      preferredGenres: [] as const,
       profileVersion: 1,
       createdAt: CREATED_AT,
       updatedAt: UPDATED_AT,
@@ -104,6 +111,7 @@ describe('UserProfileUpdated.v1 event contract', () => {
       'bio',
       'createdAt',
       'displayName',
+      'preferredGenres',
       'updatedAt',
     ]);
 
@@ -123,6 +131,7 @@ describe('UserProfileUpdated.v1 event contract', () => {
         displayName: 'First Name',
         bio: null,
         avatarUrl: null,
+        preferredGenres: [],
         createdAt: CREATED_AT,
         updatedAt: CREATED_AT,
       },

@@ -16,22 +16,42 @@ export default function GenreOnboardingPage() {
   const skipOnboarding = useGenrePreferencesStore(
     (state) => state.skipOnboarding,
   );
+  const persistPreferencesToServer = useGenrePreferencesStore(
+    (state) => state.persistPreferencesToServer,
+  );
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  function continueWithSelection() {
+  async function continueWithSelection() {
     if (selected.length === 0) {
       setError('Select at least one genre, or skip for now.');
       return;
     }
     setError(null);
-    completeOnboarding();
-    router.replace('/');
+    setBusy(true);
+    try {
+      completeOnboarding();
+      await persistPreferencesToServer(selected);
+      router.replace('/');
+    } catch {
+      setError('Could not save preferences to your account. Try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function skip() {
+  async function skip() {
     setError(null);
-    skipOnboarding();
-    router.replace('/');
+    setBusy(true);
+    try {
+      skipOnboarding();
+      await persistPreferencesToServer(selected);
+      router.replace('/');
+    } catch {
+      setError('Could not save preferences to your account. Try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -42,12 +62,9 @@ export default function GenreOnboardingPage() {
           What do you like to read?
         </h1>
         <p className="mt-2 text-sm text-ink/65">
-          Choose one or more genres. These shape your discovery shelves. You can
-          change them later.
-        </p>
-        <p className="mt-2 rounded-md bg-ink/5 px-3 py-2 text-xs text-ink/60">
-          Preferences are stored on this device for now (provisional). Server-side
-          preference storage needs a User Service preferences API.
+          Choose one or more genres. These shape discovery and recommendations.
+          Preferences sync to your Libris account so they follow you across
+          devices.
         </p>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -82,15 +99,17 @@ export default function GenreOnboardingPage() {
         <div className="mt-6 flex flex-wrap gap-3">
           <button
             type="button"
-            onClick={continueWithSelection}
-            className="rounded-lg bg-teal px-4 py-2.5 text-sm font-medium text-paper hover:bg-teal-deep"
+            onClick={() => void continueWithSelection()}
+            disabled={busy}
+            className="rounded-lg bg-teal px-4 py-2.5 text-sm font-medium text-paper hover:bg-teal-deep disabled:opacity-60"
           >
-            Continue
+            {busy ? 'Saving…' : 'Continue'}
           </button>
           <button
             type="button"
-            onClick={skip}
-            className="rounded-lg border border-ink/15 px-4 py-2.5 text-sm text-ink/75"
+            onClick={() => void skip()}
+            disabled={busy}
+            className="rounded-lg border border-ink/15 px-4 py-2.5 text-sm text-ink/75 disabled:opacity-60"
           >
             Skip for now
           </button>

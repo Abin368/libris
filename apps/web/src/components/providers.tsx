@@ -22,11 +22,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const bootstrap = useAuthStore((state) => state.bootstrap);
   const hydrateGenres = useGenrePreferencesStore((state) => state.hydrate);
+  const syncPreferencesFromServer = useGenrePreferencesStore(
+    (state) => state.syncPreferencesFromServer,
+  );
 
   useEffect(() => {
-    void bootstrap();
     hydrateGenres();
-  }, [bootstrap, hydrateGenres]);
+    void (async () => {
+      await bootstrap();
+      if (useAuthStore.getState().accessToken) {
+        await syncPreferencesFromServer();
+      }
+    })();
+  }, [bootstrap, hydrateGenres, syncPreferencesFromServer]);
 
   return (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>

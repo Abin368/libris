@@ -4,7 +4,7 @@ Runs the backing services for local development:
 
 | Service    | Container         | Image                          | Purpose                                   |
 | ---------- | ----------------- | ------------------------------ | ----------------------------------------- |
-| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`, `reading_db`, `review_db`, `social_db`) |
+| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`, `reading_db`, `review_db`, `social_db`, `recommendation_db`) |
 | `rabbitmq` | `libris-rabbitmq` | `rabbitmq:4-management-alpine` | Message broker for service-to-service events |
 
 All published ports are bound to `127.0.0.1` only, so nothing here is reachable from the network.
@@ -101,6 +101,25 @@ docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE socia
 
 Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `SOCIAL_DATABASE_URL` as
 the other service database URLs (see the root `.env.example`).
+
+#### Recommendation database (`recommendation_db`)
+
+The Recommendation Service uses its own logical PostgreSQL database named
+`recommendation_db` on the same `libris-postgres` container. Do **not** change
+`POSTGRES_DB` in Docker Compose.
+
+Create `recommendation_db` once before applying migrations (awaiting approval):
+
+```sql
+CREATE DATABASE recommendation_db;
+```
+
+```powershell
+docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE recommendation_db;"
+```
+
+Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `RECOMMENDATION_DATABASE_URL`
+as the other service database URLs (see the root `.env.example`).
 
 ### RabbitMQ
 

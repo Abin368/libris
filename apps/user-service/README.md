@@ -12,7 +12,7 @@ Currently it contains the foundation (configuration, the database, a health endp
 
 ## What it owns
 
-- The `user_profiles` table (`UserProfile`): `id`, `displayName`, `bio`, `avatarUrl`, `profileVersion` (starts at 0), `createdAt`, `updatedAt`.
+- The `user_profiles` table (`UserProfile`): `id`, `displayName`, `bio`, `avatarUrl`, `preferredGenres` (canonical genre preference IDs; default `[]`), `profileVersion` (starts at 0), `createdAt`, `updatedAt`.
 - The `outbox_events` table (`OutboxEvent`): the Transactional Outbox. It has no relation to `user_profiles`. Profile updates write to it in the same transaction, and the background [outbox publisher](#outbox-publisher) sends its events to RabbitMQ.
 - `UserProfile.id` **is the user's ID in the Auth Service**. It is supplied by the caller and has no default, and there is no foreign key because the two services use different databases.
 

@@ -24,17 +24,21 @@ import {
 import {
   type BookIdParam,
   type ListBookReviewsQuery,
+  type ListMyRatingsQuery,
   type MyReviewQuery,
   type ReviewIdParam,
   bookIdParamSchema,
   listBookReviewsQuerySchema,
+  listMyRatingsQuerySchema,
   myReviewQuerySchema,
   reviewIdParamSchema,
 } from './dto/review-params.dto.js';
 import {
   type BookReviewsResponse,
+  type MyRatingsResponse,
   type RatingSummary,
   type ReviewResponse,
+  toMyRatingItem,
   toReviewResponse,
 } from './dto/review-response.dto.js';
 import {
@@ -74,6 +78,25 @@ export class ReviewsController {
   ): Promise<ReviewResponse | null> {
     const review = await this.reviews.getMine(user.id, query);
     return review ? toReviewResponse(review) : null;
+  }
+
+  /**
+   * Paginated ratings for the authenticated user (rating-only and written).
+   * Used by Recommendation Service; does not return review text.
+   */
+  @Get('me/ratings')
+  @Header('Cache-Control', 'no-store')
+  async listMyRatings(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query({ schema: listMyRatingsQuerySchema }) query: ListMyRatingsQuery,
+  ): Promise<MyRatingsResponse> {
+    const result = await this.reviews.listMine(user.id, query);
+    return {
+      items: result.items.map(toMyRatingItem),
+      total: result.total,
+      limit: result.limit,
+      offset: result.offset,
+    };
   }
 
   @Get('books/:bookId/summary')

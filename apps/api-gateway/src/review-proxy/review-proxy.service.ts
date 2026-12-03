@@ -14,6 +14,7 @@ import { ReviewProxySettings } from './review-proxy.settings.js';
 export type ReviewServicePath =
   | '/reviews'
   | '/reviews/me'
+  | '/reviews/me/ratings'
   | `/reviews/books/${string}`
   | `/reviews/books/${string}/summary`
   | `/reviews/${string}`;

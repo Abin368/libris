@@ -56,7 +56,7 @@ export interface ProfileResponse {
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
-  profileVersion: number;
+  preferredGenres: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -78,6 +78,13 @@ export type {
   RatingSummary,
   UpdateReviewInput,
 } from '@/lib/reviews';
+
+export type {
+  ListRecommendationsParams,
+  RecommendationItem,
+  RecommendationListResponse,
+  UpdateProfileInput,
+} from '@/lib/recommendations';
 
 export type {
   ActivityItem,

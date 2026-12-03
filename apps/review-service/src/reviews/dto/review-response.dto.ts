@@ -23,6 +23,36 @@ export interface BookReviewsResponse extends RatingSummary {
   offset: number;
 }
 
+/**
+ * Slim rating row for preference / recommendation signals. Omits review text
+ * so clients do not pull written content they do not need.
+ */
+export interface MyRatingItem {
+  id: string;
+  bookId: string;
+  rating: number;
+  hasWrittenReview: boolean;
+  updatedAt: string;
+}
+
+export interface MyRatingsResponse {
+  items: MyRatingItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export function toMyRatingItem(review: BookReview): MyRatingItem {
+  const text = review.reviewText?.trim() ?? '';
+  return {
+    id: review.id,
+    bookId: review.bookId,
+    rating: review.rating,
+    hasWrittenReview: text.length > 0,
+    updatedAt: review.updatedAt.toISOString(),
+  };
+}
+
 export function toReviewResponse(review: BookReview): ReviewResponse {
   return {
     id: review.id,

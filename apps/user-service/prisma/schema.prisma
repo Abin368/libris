@@ -24,6 +24,11 @@ model UserProfile {
   bio         String? @db.VarChar(500)
   avatarUrl   String? @map("avatar_url") @db.VarChar(2048)
 
+  // Canonical genre preference IDs (see src/profiles/genres.ts). Empty until
+  // the user completes onboarding or edits interests. Ownership stays here —
+  // Recommendation Service reads via GET /profiles/me and never stores prefs.
+  preferredGenres String[] @default([]) @map("preferred_genres")
+
   // Incremented transactionally whenever a meaningful profile update occurs.
   profileVersion Int @default(0) @map("profile_version")
 

@@ -7,9 +7,9 @@
  * Tokens without a matching backend section still validate on the client so
  * users can express interest; the discovery API ignores unknown tokens.
  *
- * Persistence is provisional (client-side only). Server-side preference storage
- * requires a User Service preferences field/API — do not add a User DB migration
- * from the frontend milestone.
+ * Canonical ownership is User Service `preferredGenres` on the profile.
+ * localStorage (`libris.genrePreferences.v1`) is a cache plus migration source
+ * for existing browser-only preferences — see `genre-preferences-sync.ts`.
  */
 export const SUPPORTED_GENRES = [
   { id: 'fantasy', label: 'Fantasy', discoveryToken: 'fantasy' },

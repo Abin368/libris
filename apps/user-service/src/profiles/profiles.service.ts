@@ -14,6 +14,7 @@ import {
   type ProfileMutableField,
   toUserProfileUpdatedOutboxEvent,
 } from './events/user-profile-updated.event.js';
+import { preferredGenresEqual } from './genres.js';
 
 /** A stored profile, as read from the database. */
 export interface ProfileRecord {
@@ -21,6 +22,7 @@ export interface ProfileRecord {
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  preferredGenres: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -35,6 +37,7 @@ interface ProfileDiff {
     displayName?: string;
     bio?: string | null;
     avatarUrl?: string | null;
+    preferredGenres?: string[];
   };
 }
 
@@ -44,6 +47,7 @@ const PROFILE_SELECT = {
   displayName: true,
   bio: true,
   avatarUrl: true,
+  preferredGenres: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -58,6 +62,7 @@ const EMPTY_PROFILE_FIELDS: Pick<ProfileRecord, ProfileMutableField> = {
   displayName: null,
   bio: null,
   avatarUrl: null,
+  preferredGenres: [],
 };
 
 const isUniqueConstraintViolation = (error: unknown): boolean =>
@@ -70,6 +75,7 @@ function toProfileRecord(row: StoredProfileRow): ProfileRecord {
     displayName: row.displayName,
     bio: row.bio,
     avatarUrl: row.avatarUrl,
+    preferredGenres: [...row.preferredGenres],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -84,6 +90,7 @@ function diffProfileFields(
     displayName?: string;
     bio?: string | null;
     avatarUrl?: string | null;
+    preferredGenres?: string[];
   } = {};
 
   if (
@@ -105,6 +112,14 @@ function diffProfileFields(
   ) {
     changedFields.push('avatarUrl');
     data.avatarUrl = changes.avatarUrl;
+  }
+
+  if (
+    changes.preferredGenres !== undefined &&
+    !preferredGenresEqual(changes.preferredGenres, baseline.preferredGenres)
+  ) {
+    changedFields.push('preferredGenres');
+    data.preferredGenres = [...changes.preferredGenres];
   }
 
   return { changedFields, data };
@@ -243,6 +258,7 @@ export class ProfilesService {
         "display_name" AS "displayName",
         "bio",
         "avatar_url" AS "avatarUrl",
+        "preferred_genres" AS "preferredGenres",
         "profile_version" AS "profileVersion",
         "created_at" AS "createdAt",
         "updated_at" AS "updatedAt"
@@ -264,6 +280,7 @@ export class ProfilesService {
     const displayName = changes.displayName ?? null;
     const bio = changes.bio ?? null;
     const avatarUrl = changes.avatarUrl ?? null;
+    const preferredGenres = changes.preferredGenres ?? [];
     const now = new Date();
 
     const inserted = await tx.$queryRaw<StoredProfileRow[]>`
@@ -272,6 +289,7 @@ export class ProfilesService {
         "display_name",
         "bio",
         "avatar_url",
+        "preferred_genres",
         "profile_version",
         "created_at",
         "updated_at"
@@ -281,6 +299,7 @@ export class ProfilesService {
         ${displayName},
         ${bio},
         ${avatarUrl},
+        ${preferredGenres}::text[],
         ${initialVersion}::integer,
         ${now}::timestamptz,
         ${now}::timestamptz
@@ -291,6 +310,7 @@ export class ProfilesService {
         "display_name" AS "displayName",
         "bio",
         "avatar_url" AS "avatarUrl",
+        "preferred_genres" AS "preferredGenres",
         "profile_version" AS "profileVersion",
         "created_at" AS "createdAt",
         "updated_at" AS "updatedAt"

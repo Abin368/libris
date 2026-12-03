@@ -18,6 +18,7 @@ interface StoredRow {
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  preferredGenres: string[];
   profileVersion: number;
   createdAt: Date;
   updatedAt: Date;
@@ -109,6 +110,7 @@ function createFakePrisma(
       displayName: null,
       bio: null,
       avatarUrl: null,
+      preferredGenres: [],
       profileVersion: 0,
       createdAt: now,
       updatedAt: now,
@@ -188,9 +190,10 @@ function createFakePrisma(
               displayName: (values[1] as string | null) ?? null,
               bio: (values[2] as string | null) ?? null,
               avatarUrl: (values[3] as string | null) ?? null,
-              profileVersion: values[4] as number,
-              createdAt: values[5] as Date,
-              updatedAt: values[6] as Date,
+              preferredGenres: (values[4] as string[]) ?? [],
+              profileVersion: values[5] as number,
+              createdAt: values[6] as Date,
+              updatedAt: values[7] as Date,
             };
             stagedRows.set(id, created);
             return [{ ...created }];
@@ -276,6 +279,7 @@ const existingRow = (overrides: Partial<StoredRow> = {}): StoredRow => ({
   displayName: 'Reader',
   bio: 'Hello',
   avatarUrl: 'https://example.com/a.png',
+  preferredGenres: [],
   profileVersion: 1,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -291,6 +295,7 @@ describe('ProfilesService', () => {
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        preferredGenres: row.preferredGenres,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       });
@@ -306,6 +311,7 @@ describe('ProfilesService', () => {
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        preferredGenres: row.preferredGenres,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       });
@@ -316,6 +322,7 @@ describe('ProfilesService', () => {
           displayName: true,
           bio: true,
           avatarUrl: true,
+          preferredGenres: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -346,6 +353,7 @@ describe('ProfilesService', () => {
           displayName: second.displayName,
           bio: second.bio,
           avatarUrl: second.avatarUrl,
+          preferredGenres: second.preferredGenres,
           createdAt: second.createdAt,
           updatedAt: second.updatedAt,
         },
@@ -367,6 +375,7 @@ describe('ProfilesService', () => {
           displayName: true,
           bio: true,
           avatarUrl: true,
+          preferredGenres: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -386,6 +395,7 @@ describe('ProfilesService', () => {
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        preferredGenres: row.preferredGenres,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       });
@@ -403,6 +413,7 @@ describe('ProfilesService', () => {
         displayName: null,
         bio: null,
         avatarUrl: null,
+        preferredGenres: [],
       });
       expect(profile).not.toHaveProperty('profileVersion');
       expect(profile.createdAt).toBeInstanceOf(Date);
@@ -425,6 +436,7 @@ describe('ProfilesService', () => {
           displayName: true,
           bio: true,
           avatarUrl: true,
+          preferredGenres: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -472,6 +484,7 @@ describe('ProfilesService', () => {
         displayName: stored.displayName,
         bio: stored.bio,
         avatarUrl: stored.avatarUrl,
+        preferredGenres: stored.preferredGenres,
         createdAt: stored.createdAt,
         updatedAt: stored.updatedAt,
       });
@@ -492,6 +505,7 @@ describe('ProfilesService', () => {
           displayName: true,
           bio: true,
           avatarUrl: true,
+          preferredGenres: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -518,6 +532,7 @@ describe('ProfilesService', () => {
           displayName: true,
           bio: true,
           avatarUrl: true,
+          preferredGenres: true,
           createdAt: true,
           updatedAt: true,
           profileVersion: true,
@@ -528,6 +543,7 @@ describe('ProfilesService', () => {
         displayName: 'New Name',
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        preferredGenres: row.preferredGenres,
         createdAt: row.createdAt,
         updatedAt: profile.updatedAt,
       });
@@ -555,6 +571,7 @@ describe('ProfilesService', () => {
           displayName: 'New Name',
           bio: row.bio,
           avatarUrl: row.avatarUrl,
+          preferredGenres: [],
           createdAt: row.createdAt.toISOString(),
           updatedAt: profile.updatedAt.toISOString(),
         },
@@ -606,6 +623,7 @@ describe('ProfilesService', () => {
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
+        preferredGenres: row.preferredGenres,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       });
@@ -698,6 +716,7 @@ describe('ProfilesService', () => {
           displayName: 'First Name',
           bio: null,
           avatarUrl: null,
+          preferredGenres: [],
         },
       });
     });
@@ -715,6 +734,7 @@ describe('ProfilesService', () => {
         displayName: null,
         bio: null,
         avatarUrl: null,
+        preferredGenres: [],
       });
       expect(rows.size).toBe(1);
       expect(rows.get(USER_ID)?.profileVersion).toBe(0);
@@ -787,7 +807,50 @@ describe('ProfilesService', () => {
         displayName: 'Updated Name',
         bio: 'Updated Bio',
         avatarUrl: 'https://example.com/updated.png',
+        preferredGenres: [],
       });
+    });
+
+    it('updates preferredGenres, records changedFields and snapshots the list in the outbox event', async () => {
+      const row = existingRow({
+        preferredGenres: ['fantasy'],
+        profileVersion: 1,
+      });
+      const { createService, txUpdate, outboxRows, rows } = createFakePrisma([
+        row,
+      ]);
+
+      const profile = await createService().update(USER_ID, {
+        preferredGenres: ['fantasy', 'mystery'],
+      });
+
+      expect(txUpdate.mock.calls[0][0].data).toStrictEqual({
+        preferredGenres: ['fantasy', 'mystery'],
+        profileVersion: 2,
+      });
+      expect(profile.preferredGenres).toEqual(['fantasy', 'mystery']);
+      expect(rows.get(USER_ID)?.preferredGenres).toEqual(['fantasy', 'mystery']);
+      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows[0].payload.changedFields).toEqual(['preferredGenres']);
+      expect(outboxRows[0].payload.profile.preferredGenres).toEqual([
+        'fantasy',
+        'mystery',
+      ]);
+    });
+
+    it('clears preferredGenres when given an empty array', async () => {
+      const row = existingRow({
+        preferredGenres: ['romance', 'mystery'],
+        profileVersion: 2,
+      });
+      const { createService, outboxRows } = createFakePrisma([row]);
+
+      const profile = await createService().update(USER_ID, {
+        preferredGenres: [],
+      });
+
+      expect(profile.preferredGenres).toEqual([]);
+      expect(outboxRows[0].payload.changedFields).toEqual(['preferredGenres']);
     });
 
     it('handles concurrent first-time PATCH requests without duplicate creation events or lost changes', async () => {

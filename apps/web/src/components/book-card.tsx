@@ -10,20 +10,24 @@ import type { ProviderBook } from '@/lib/types';
 
 interface BookCardProps {
   book: ProviderBook;
+  explanation?: string;
+  detailHref?: string;
 }
 
-export function BookCard({ book }: BookCardProps) {
+export function BookCard({ book, explanation, detailHref }: BookCardProps) {
   const [message, setMessage] = useState<string | null>(null);
   const saveMutation = useSaveProviderBookToLibrary();
 
-  const detailHref = `/books/provider/google-books/${encodeURIComponent(book.providerVolumeId)}`;
+  const href =
+    detailHref ??
+    `/books/provider/google-books/${encodeURIComponent(book.providerVolumeId)}`;
   const authors =
     book.authors.length > 0 ? book.authors.join(', ') : 'Unknown author';
 
   return (
     <article className="group flex w-[9.5rem] shrink-0 flex-col gap-2 sm:w-40">
       <Link
-        href={detailHref}
+        href={href}
         className="relative block aspect-[2/3] overflow-hidden rounded-md bg-ink/10 shadow-sm transition group-hover:shadow-md"
       >
         {book.coverImageUrl ? (
@@ -42,7 +46,7 @@ export function BookCard({ book }: BookCardProps) {
         )}
       </Link>
       <div className="space-y-1">
-        <Link href={detailHref} className="block">
+        <Link href={href} className="block">
           <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-ink">
             {book.title}
           </h3>
@@ -85,6 +89,9 @@ export function BookCard({ book }: BookCardProps) {
         </button>
         {message ? (
           <p className="text-[11px] leading-snug text-ink/55">{message}</p>
+        ) : null}
+        {explanation ? (
+          <p className="text-[11px] leading-snug text-ink/55">{explanation}</p>
         ) : null}
       </div>
     </article>

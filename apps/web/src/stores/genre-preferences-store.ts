@@ -1,17 +1,17 @@
 'use client';
 
 /**
- * Provisional client-side genre preference persistence.
- *
- * User Service currently supports only displayName / bio / avatarUrl on
- * profiles. Until a preferences API exists, selected genres are stored in
- * localStorage (non-sensitive IDs only) and passed to discovery as `genres`.
- *
- * Later: persist via User Service (or Recommendation Service) and sync here.
+ * Genre preferences: localStorage for cache/offline UX with server sync via
+ * User Service `preferredGenres` on GET/PATCH /api/users/me.
  */
 
 import { create } from 'zustand';
 
+import { api } from '@/lib/api-client';
+import {
+  mergeGenrePreferencesFromServer,
+  type LocalGenrePreferences,
+} from '@/lib/genre-preferences-sync';
 import {
   type GenreId,
   genresToDiscoveryQuery,
@@ -34,6 +34,8 @@ interface GenrePreferencesState extends PersistedPreferences {
   skipOnboarding: () => void;
   completeOnboarding: () => void;
   discoveryGenresQuery: () => string | undefined;
+  syncPreferencesFromServer: () => Promise<void>;
+  persistPreferencesToServer: (genres: GenreId[]) => Promise<void>;
 }
 
 function readStorage(): PersistedPreferences {
@@ -70,6 +72,24 @@ function writeStorage(state: PersistedPreferences): void {
   );
 }
 
+function logPersistError(error: unknown): void {
+  console.error('[genre-preferences] failed to sync to server', error);
+}
+
+export async function persistPreferencesToServer(
+  genres: GenreId[],
+): Promise<void> {
+  await api.updateProfile({ preferredGenres: [...genres] });
+}
+
+export async function syncPreferencesFromServer(): Promise<void> {
+  await useGenrePreferencesStore.getState().syncPreferencesFromServer();
+}
+
+function fireAndForgetPersist(genres: GenreId[]): void {
+  void persistPreferencesToServer(genres).catch(logPersistError);
+}
+
 export const useGenrePreferencesStore = create<GenrePreferencesState>(
   (set, get) => ({
     genres: [],
@@ -80,6 +100,38 @@ export const useGenrePreferencesStore = create<GenrePreferencesState>(
     hydrate() {
       const stored = readStorage();
       set({ ...stored, hydrated: true });
+    },
+
+    async persistPreferencesToServer(genres) {
+      await persistPreferencesToServer(genres);
+    },
+
+    async syncPreferencesFromServer() {
+      try {
+        const profile = await api.getProfile();
+        const local: LocalGenrePreferences = {
+          genres: get().genres,
+          skipped: get().skipped,
+          completedOnboarding: get().completedOnboarding,
+        };
+        const merged = mergeGenrePreferencesFromServer(
+          local,
+          profile.preferredGenres,
+        );
+        const patch: PersistedPreferences = {
+          genres: merged.genres,
+          skipped: get().skipped,
+          completedOnboarding: merged.completedOnboarding,
+        };
+        writeStorage(patch);
+        set(patch);
+
+        if (merged.migrateLocalToServer && merged.genres.length > 0) {
+          await persistPreferencesToServer(merged.genres);
+        }
+      } catch (error) {
+        console.error('[genre-preferences] failed to sync from server', error);
+      }
     },
 
     toggleGenre(id) {
@@ -93,6 +145,7 @@ export const useGenrePreferencesStore = create<GenrePreferencesState>(
         ...patch,
       });
       set(patch);
+      fireAndForgetPersist(next);
     },
 
     setGenres(genres) {
@@ -103,6 +156,7 @@ export const useGenrePreferencesStore = create<GenrePreferencesState>(
         ...patch,
       });
       set(patch);
+      fireAndForgetPersist(next);
     },
 
     skipOnboarding() {

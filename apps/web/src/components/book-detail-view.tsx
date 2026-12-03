@@ -4,7 +4,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { RecommendationItemCard } from '@/components/recommendation-item-card';
 import { BookReviewsSection } from '@/components/reviews/book-reviews-section';
+import { useRecommendationsSimilar } from '@/hooks/use-recommendations';
 import {
   useAddToLibrary,
   useLibraryEntryForBook,
@@ -44,6 +46,10 @@ export function BookDetailView({ book }: { book: DetailBook }) {
     stored ? undefined : book.providerVolumeId,
   );
   const catalogBookId = stored ? book.id : providerCatalog.data;
+  const similarQuery = useRecommendationsSimilar(stored ? book.id : undefined, {
+    limit: 8,
+    offset: 0,
+  });
 
   const authors =
     book.authors.length > 0 ? book.authors.join(', ') : 'Unknown author';
@@ -278,6 +284,30 @@ export function BookDetailView({ book }: { book: DetailBook }) {
           ) : null}
         </div>
       </div>
+
+      {stored ? (
+        <section className="space-y-3 md:col-span-2">
+          <h2 className="font-display text-2xl text-ink">You might also like</h2>
+          {similarQuery.isLoading ? (
+            <p className="text-sm text-ink/60">Loading suggestions…</p>
+          ) : null}
+          {similarQuery.isError ? (
+            <p className="text-sm text-ink/55">
+              Suggestions are unavailable right now.
+            </p>
+          ) : null}
+          {similarQuery.data && similarQuery.data.items.length === 0 ? (
+            <p className="text-sm text-ink/55">No similar titles yet.</p>
+          ) : null}
+          {similarQuery.data && similarQuery.data.items.length > 0 ? (
+            <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
+              {similarQuery.data.items.map((item) => (
+                <RecommendationItemCard key={item.id} item={item} />
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="md:col-span-2">
         <BookReviewsSection

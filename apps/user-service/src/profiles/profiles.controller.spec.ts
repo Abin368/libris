@@ -17,6 +17,7 @@ describe('ProfilesController', () => {
     displayName: 'Reader',
     bio: null,
     avatarUrl: 'https://example.com/a.png',
+    preferredGenres: ['fantasy'],
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     internalNote: 'must not leak',
@@ -55,6 +56,7 @@ describe('ProfilesController', () => {
         displayName: 'Reader',
         bio: null,
         avatarUrl: 'https://example.com/a.png',
+        preferredGenres: ['fantasy'],
         createdAt: stored.createdAt,
         updatedAt: stored.updatedAt,
       });
@@ -96,6 +98,7 @@ describe('ProfilesController', () => {
         'createdAt',
         'displayName',
         'id',
+        'preferredGenres',
         'updatedAt',
       ]);
     });
@@ -127,6 +130,7 @@ describe('ProfilesController', () => {
         displayName: 'Reader',
         bio: null,
         avatarUrl: 'https://example.com/a.png',
+        preferredGenres: ['fantasy'],
         createdAt: stored.createdAt,
         updatedAt: stored.updatedAt,
       });
@@ -158,6 +162,7 @@ describe('ProfilesController', () => {
             displayName: 'Reader',
             bio: null,
             avatarUrl: 'https://example.com/a.png',
+            preferredGenres: ['fantasy'],
             createdAt: stored.createdAt,
             updatedAt: stored.updatedAt,
           },

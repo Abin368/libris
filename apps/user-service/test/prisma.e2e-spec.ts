@@ -53,6 +53,7 @@ describe('PrismaService (e2e)', () => {
       displayName: null,
       bio: null,
       avatarUrl: null,
+      preferredGenres: [],
     });
     expect(created.createdAt).toBeInstanceOf(Date);
     expect(created.updatedAt).toBeInstanceOf(Date);

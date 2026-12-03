@@ -11,6 +11,7 @@ describe('updateProfileSchema', () => {
       displayName: 'Reader One',
       bio: 'I like books.',
       avatarUrl: 'https://cdn.example.com/avatars/1.png',
+      preferredGenres: ['fantasy', 'mystery'],
     };
 
     const result = updateProfileSchema.safeParse(body);
@@ -23,6 +24,7 @@ describe('updateProfileSchema', () => {
     ['displayName', { displayName: 'Reader' }],
     ['bio', { bio: 'Hello' }],
     ['avatarUrl', { avatarUrl: 'http://example.com/a.png' }],
+    ['preferredGenres', { preferredGenres: ['science-fiction'] }],
   ])(
     'accepts a body with only %s and keeps omitted fields absent',
     (_f, body) => {
@@ -179,6 +181,54 @@ describe('updateProfileSchema', () => {
       );
       expect(
         updateProfileSchema.safeParse({ avatarUrl: `${exact}a` }).success,
+      ).toBe(false);
+    });
+  });
+
+  describe('preferredGenres', () => {
+    it('accepts supported canonical ids', () => {
+      const result = updateProfileSchema.safeParse({
+        preferredGenres: ['fantasy', 'science-fiction', 'mystery'],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual({
+        preferredGenres: ['fantasy', 'science-fiction', 'mystery'],
+      });
+    });
+
+    it('rejects unknown genre ids', () => {
+      const result = updateProfileSchema.safeParse({
+        preferredGenres: ['fantasy', 'cyberpunk'],
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe(
+        'preferredGenres contains unsupported genre ids',
+      );
+    });
+
+    it('normalizes casing, trims whitespace and removes duplicates', () => {
+      const result = updateProfileSchema.safeParse({
+        preferredGenres: [' Fantasy ', 'FANTASY', 'Science-Fiction', 'mystery'],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual({
+        preferredGenres: ['fantasy', 'science-fiction', 'mystery'],
+      });
+    });
+
+    it('accepts an empty array to clear the list', () => {
+      const result = updateProfileSchema.safeParse({ preferredGenres: [] });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual({ preferredGenres: [] });
+    });
+
+    it('rejects a non-array value', () => {
+      expect(
+        updateProfileSchema.safeParse({ preferredGenres: 'fantasy' }).success,
       ).toBe(false);
     });
   });

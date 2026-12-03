@@ -24,6 +24,9 @@ import type {
   MyFollowingResponse,
   PaginatedActivities,
   PaginatedFollowList,
+  ListRecommendationsParams,
+  RecommendationListResponse,
+  UpdateProfileInput,
 } from '@/lib/types';
 
 export class ApiError extends Error {
@@ -138,6 +141,23 @@ async function apiFetch<T>(
   return body as T;
 }
 
+function recommendationQueryString(
+  params: ListRecommendationsParams = {},
+): string {
+  const search = new URLSearchParams();
+  if (params.limit !== undefined) {
+    search.set('limit', String(params.limit));
+  }
+  if (params.offset !== undefined) {
+    search.set('offset', String(params.offset));
+  }
+  if (params.genre) {
+    search.set('genre', params.genre);
+  }
+  const query = search.toString();
+  return query ? `?${query}` : '';
+}
+
 export const api = {
   register(email: string, password: string) {
     return apiFetch<{ id: string; email: string }>(
@@ -177,6 +197,17 @@ export const api = {
 
   profile() {
     return apiFetch<ProfileResponse>('/api/users/me');
+  },
+
+  getProfile() {
+    return api.profile();
+  },
+
+  updateProfile(body: UpdateProfileInput) {
+    return apiFetch<ProfileResponse>('/api/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
   },
 
   discovery(genres?: string) {
@@ -425,6 +456,40 @@ export const api = {
     return apiFetch<null>(
       `/api/social/follow/${encodeURIComponent(userId)}`,
       { method: 'DELETE' },
+    );
+  },
+
+  recommendationsForMe(params: ListRecommendationsParams = {}) {
+    return apiFetch<RecommendationListResponse>(
+      `/api/recommendations/for-me${recommendationQueryString(params)}`,
+    );
+  },
+
+  recommendationsPopular(params: ListRecommendationsParams = {}) {
+    return apiFetch<RecommendationListResponse>(
+      `/api/recommendations/popular${recommendationQueryString(params)}`,
+    );
+  },
+
+  recommendationsDiscover(params: ListRecommendationsParams = {}) {
+    return apiFetch<RecommendationListResponse>(
+      `/api/recommendations/discover${recommendationQueryString(params)}`,
+    );
+  },
+
+  recommendationsSimilar(
+    bookId: string,
+    params: ListRecommendationsParams = {},
+  ) {
+    return apiFetch<RecommendationListResponse>(
+      `/api/recommendations/similar/${encodeURIComponent(bookId)}${recommendationQueryString(params)}`,
+    );
+  },
+
+  refreshRecommendations() {
+    return apiFetch<RecommendationListResponse>(
+      '/api/recommendations/refresh',
+      { method: 'POST' },
     );
   },
 };

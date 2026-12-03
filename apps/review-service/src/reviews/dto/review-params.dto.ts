@@ -21,3 +21,11 @@ export const myReviewQuerySchema = z.object({
 });
 
 export type MyReviewQuery = z.infer<typeof myReviewQuerySchema>;
+
+/** Paginated list of the caller's ratings (rating-only and written). */
+export const listMyRatingsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListMyRatingsQuery = z.infer<typeof listMyRatingsQuerySchema>;

@@ -9,6 +9,7 @@ export const PROFILE_MUTABLE_FIELDS = [
   'displayName',
   'bio',
   'avatarUrl',
+  'preferredGenres',
 ] as const;
 
 export type ProfileMutableField = (typeof PROFILE_MUTABLE_FIELDS)[number];
@@ -17,6 +18,7 @@ export type UserProfileSnapshot = {
   readonly displayName: string | null;
   readonly bio: string | null;
   readonly avatarUrl: string | null;
+  readonly preferredGenres: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
 };
@@ -46,6 +48,7 @@ export interface ProfileSnapshotSource {
   readonly displayName: string | null;
   readonly bio: string | null;
   readonly avatarUrl: string | null;
+  readonly preferredGenres: readonly string[];
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -82,6 +85,7 @@ export function buildUserProfileUpdatedPayload(
       displayName: input.profile.displayName,
       bio: input.profile.bio,
       avatarUrl: input.profile.avatarUrl,
+      preferredGenres: [...input.profile.preferredGenres],
       createdAt: input.profile.createdAt.toISOString(),
       updatedAt: input.profile.updatedAt.toISOString(),
     },

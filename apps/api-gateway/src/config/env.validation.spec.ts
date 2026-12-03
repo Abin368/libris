@@ -10,6 +10,7 @@ describe('envValidationSchema', () => {
     READING_SERVICE_URL: 'http://localhost:3005',
     REVIEW_SERVICE_URL: 'http://localhost:3006',
     SOCIAL_SERVICE_URL: 'http://localhost:3007',
+    RECOMMENDATION_SERVICE_URL: 'http://localhost:3008',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -232,6 +233,39 @@ describe('envValidationSchema', () => {
       'rejects SOCIAL_SERVICE_URL=%j',
       (url) => {
         expect(validate({ SOCIAL_SERVICE_URL: url }).error).toBeDefined();
+      },
+    );
+  });
+
+  describe('recommendation-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.RECOMMENDATION_SERVICE_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('requires RECOMMENDATION_SERVICE_URL', () => {
+      expect(
+        validate({ RECOMMENDATION_SERVICE_URL: undefined }).error,
+      ).toBeDefined();
+    });
+
+    it.each(['http://localhost:3008', 'https://recommend.internal:8443'])(
+      'accepts RECOMMENDATION_SERVICE_URL=%s',
+      (url) => {
+        expect(
+          validate({ RECOMMENDATION_SERVICE_URL: url }).error,
+        ).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3008', 'ftp://localhost:3008', 'not a url', ''])(
+      'rejects RECOMMENDATION_SERVICE_URL=%j',
+      (url) => {
+        expect(
+          validate({ RECOMMENDATION_SERVICE_URL: url }).error,
+        ).toBeDefined();
       },
     );
   });

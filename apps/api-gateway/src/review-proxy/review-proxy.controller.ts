@@ -63,6 +63,14 @@ export class ReviewProxyController {
     return this.forward('GET', '/reviews/me', req, reply);
   }
 
+  @Get('me/ratings')
+  listMyRatings(
+    @Req() req: ReviewProxiedRequest,
+    @Res() reply: ReviewProxiedReply,
+  ) {
+    return this.forward('GET', '/reviews/me/ratings', req, reply);
+  }
+
   @Get('books/:bookId/summary')
   summary(
     @Param('bookId') bookId: string,
