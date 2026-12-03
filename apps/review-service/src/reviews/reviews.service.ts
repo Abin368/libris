@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { BookCatalogClient } from '../book-catalog/book-catalog.client.js';
 import { Prisma, type BookReview } from '../generated/prisma/client.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateReviewDto } from './dto/create-review.dto.js';
 import type {
@@ -15,6 +16,8 @@ import {
   toReviewResponse,
 } from './dto/review-response.dto.js';
 import type { UpdateReviewDto } from './dto/update-review.dto.js';
+import { toReviewPublishedOutboxEvent } from './events/review-published.event.js';
+import { toReviewUnpublishedOutboxEvent } from './events/review-unpublished.event.js';
 import {
   rethrowAsBookCatalogHttpException,
   reviewConflict,
@@ -36,6 +39,15 @@ const writtenReviewWhere = (bookId: string): Prisma.BookReviewWhereInput => ({
   reviewText: { not: null },
 });
 
+function reviewEventBase(review: Pick<BookReview, 'id' | 'userId' | 'bookId' | 'rating'>) {
+  return {
+    userId: review.userId,
+    bookId: review.bookId,
+    reviewId: review.id,
+    rating: review.rating,
+  };
+}
+
 @Injectable()
 export class ReviewsService {
   private readonly logger = new Logger(ReviewsService.name);
@@ -44,6 +56,8 @@ export class ReviewsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BookCatalogClient)
     private readonly bookCatalog: BookCatalogClient,
+    @Inject(OutboxWriterService)
+    private readonly outbox: OutboxWriterService,
   ) {}
 
   async create(
@@ -62,13 +76,24 @@ export class ReviewsService {
     }
 
     try {
-      return await this.prisma.bookReview.create({
-        data: {
-          userId,
-          bookId: catalogBook.id,
-          rating: dto.rating,
-          reviewText: dto.reviewText,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const created = await tx.bookReview.create({
+          data: {
+            userId,
+            bookId: catalogBook.id,
+            rating: dto.rating,
+            reviewText: dto.reviewText,
+          },
+        });
+
+        if (isWrittenReview(created.reviewText)) {
+          await this.outbox.enqueue(
+            tx,
+            toReviewPublishedOutboxEvent(reviewEventBase(created)),
+          );
+        }
+
+        return created;
       });
     } catch (error) {
       if (isUniqueConstraintViolation(error)) {
@@ -162,6 +187,15 @@ export class ReviewsService {
       throw reviewNotFound();
     }
 
+    const ratingChanged =
+      dto.rating !== undefined && dto.rating !== existing.rating;
+    const textChanged =
+      dto.reviewText !== undefined && dto.reviewText !== existing.reviewText;
+
+    if (!ratingChanged && !textChanged) {
+      return existing;
+    }
+
     const data: Prisma.BookReviewUpdateInput = {};
     if (dto.rating !== undefined) {
       data.rating = dto.rating;
@@ -170,18 +204,52 @@ export class ReviewsService {
       data.reviewText = dto.reviewText;
     }
 
-    return this.prisma.bookReview.update({
-      where: { id: existing.id },
-      data,
+    const wasWritten = isWrittenReview(existing.reviewText);
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.bookReview.update({
+        where: { id: existing.id },
+        data,
+      });
+
+      const nowWritten = isWrittenReview(updated.reviewText);
+
+      if (wasWritten && !nowWritten) {
+        await this.outbox.enqueue(
+          tx,
+          toReviewUnpublishedOutboxEvent(reviewEventBase(updated)),
+        );
+      } else if (
+        nowWritten &&
+        (!wasWritten || ratingChanged || textChanged)
+      ) {
+        await this.outbox.enqueue(
+          tx,
+          toReviewPublishedOutboxEvent(reviewEventBase(updated)),
+        );
+      }
+
+      return updated;
     });
   }
 
   async remove(userId: string, id: string): Promise<void> {
-    const result = await this.prisma.bookReview.deleteMany({
-      where: { id, userId },
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.bookReview.findFirst({
+        where: { id, userId },
+      });
+      if (!existing) {
+        throw reviewNotFound();
+      }
+
+      await tx.bookReview.delete({ where: { id: existing.id } });
+
+      if (isWrittenReview(existing.reviewText)) {
+        await this.outbox.enqueue(
+          tx,
+          toReviewUnpublishedOutboxEvent(reviewEventBase(existing)),
+        );
+      }
     });
-    if (result.count === 0) {
-      throw reviewNotFound();
-    }
   }
 }

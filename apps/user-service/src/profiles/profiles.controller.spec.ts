@@ -1,4 +1,7 @@
-import { InternalServerErrorException } from '@nestjs/common';
+import {
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { IS_PUBLIC_KEY } from '../auth/public.decorator.js';
@@ -22,6 +25,8 @@ describe('ProfilesController', () => {
   let service: {
     getOrCreate: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+    getById: ReturnType<typeof vi.fn>;
+    getManyByIds: ReturnType<typeof vi.fn>;
   };
   let controller: ProfilesController;
 
@@ -29,6 +34,8 @@ describe('ProfilesController', () => {
     service = {
       getOrCreate: vi.fn().mockResolvedValue(stored),
       update: vi.fn().mockResolvedValue(stored),
+      getById: vi.fn().mockResolvedValue(stored),
+      getManyByIds: vi.fn().mockResolvedValue([stored]),
     };
     controller = new ProfilesController(service as unknown as ProfilesService);
   });
@@ -102,6 +109,63 @@ describe('ProfilesController', () => {
     });
   });
 
+  describe('getById', () => {
+    it('loads the profile by user id without creating', async () => {
+      const target = '0192f5a0-0000-7000-8000-000000000002';
+
+      await controller.getById(target);
+
+      expect(service.getById).toHaveBeenCalledExactlyOnceWith(target);
+      expect(service.getOrCreate).not.toHaveBeenCalled();
+    });
+
+    it('returns exactly the documented fields', async () => {
+      const body = await controller.getById(USER.id);
+
+      expect(body).toStrictEqual({
+        id: USER.id,
+        displayName: 'Reader',
+        bio: null,
+        avatarUrl: 'https://example.com/a.png',
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+      });
+    });
+
+    it('propagates NotFoundException', async () => {
+      service.getById.mockRejectedValue(new NotFoundException());
+
+      await expect(controller.getById(USER.id)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('batch', () => {
+    it('returns found profiles in batch order', async () => {
+      const ids = [
+        '0192f5a0-0000-7000-8000-000000000002',
+        USER.id,
+      ];
+
+      const body = await controller.batch({ ids });
+
+      expect(service.getManyByIds).toHaveBeenCalledExactlyOnceWith(ids);
+      expect(body).toEqual({
+        items: [
+          {
+            id: USER.id,
+            displayName: 'Reader',
+            bio: null,
+            avatarUrl: 'https://example.com/a.png',
+            createdAt: stored.createdAt,
+            updatedAt: stored.updatedAt,
+          },
+        ],
+      });
+    });
+  });
+
   describe('route metadata', () => {
     const metadata = (key: string, handler: keyof ProfilesController) =>
       Reflect.getMetadata(
@@ -109,7 +173,7 @@ describe('ProfilesController', () => {
         ProfilesController.prototype[handler],
       ) as unknown;
 
-    it.each(['getMe', 'updateMe'] as const)(
+    it.each(['getMe', 'updateMe', 'getById', 'batch'] as const)(
       '%s is private (no-store) and not public',
       (handler) => {
         expect(metadata('__headers__', handler)).toEqual([

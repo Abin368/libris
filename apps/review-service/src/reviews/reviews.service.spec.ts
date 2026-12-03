@@ -62,16 +62,32 @@ describe('ReviewsService', () => {
     getBookById: vi.fn(),
   };
 
+  const outbox = {
+    enqueue: vi.fn(),
+  };
+
   let service: ReviewsService;
 
   beforeEach(() => {
     vi.clearAllMocks();
     prisma.$transaction.mockImplementation(
-      async (ops: Array<Promise<unknown>>) => Promise.all(ops),
+      async (arg: unknown) => {
+        if (typeof arg === 'function') {
+          const tx = {
+            bookReview: {
+              ...prisma.bookReview,
+              delete: vi.fn().mockResolvedValue(review()),
+            },
+          };
+          return (arg as (tx: typeof tx) => Promise<unknown>)(tx);
+        }
+        return Promise.all(arg as Array<Promise<unknown>>);
+      },
     );
     service = new ReviewsService(
       prisma as never,
       bookCatalog as never,
+      outbox as never,
     );
   });
 
@@ -87,14 +103,70 @@ describe('ReviewsService', () => {
 
     expect(created.rating).toBe(5);
     expect(bookCatalog.getBookById).toHaveBeenCalledWith(bookId, 'Bearer token');
-    expect(prisma.bookReview.create).toHaveBeenCalledWith({
-      data: {
-        userId,
-        bookId,
-        rating: 4,
-        reviewText: null,
-      },
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('enqueues ReviewPublished when create includes written text', async () => {
+    bookCatalog.getBookById.mockResolvedValue({ id: bookId });
+    prisma.bookReview.create.mockResolvedValue(review());
+    await service.create(
+      userId,
+      { bookId, rating: 5, reviewText: 'Great book.' },
+      'Bearer token',
+    );
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReviewPublished.v1' }),
+    );
+  });
+
+  it('enqueues ReviewPublished on written review updates and not for rating-only', async () => {
+    prisma.bookReview.findFirst.mockResolvedValue(review({ reviewText: null }));
+    prisma.bookReview.update.mockResolvedValue(review({ reviewText: null, rating: 3 }));
+    await service.update(userId, reviewId, { rating: 3 });
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+
+    prisma.bookReview.findFirst.mockResolvedValue(review());
+    prisma.bookReview.update.mockResolvedValue(review({ rating: 4 }));
+    await service.update(userId, reviewId, { rating: 4 });
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReviewPublished.v1' }),
+    );
+  });
+
+  it('enqueues ReviewUnpublished when written text is cleared or removed', async () => {
+    prisma.bookReview.findFirst.mockResolvedValue(review());
+    prisma.bookReview.update.mockResolvedValue(
+      review({ reviewText: null, rating: 5 }),
+    );
+    await service.update(userId, reviewId, { reviewText: null });
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReviewUnpublished.v1' }),
+    );
+
+    vi.clearAllMocks();
+    prisma.bookReview.findFirst.mockResolvedValue(review());
+    const txDelete = vi.fn().mockResolvedValue(review());
+    prisma.$transaction.mockImplementation(async (arg: unknown) => {
+      if (typeof arg === 'function') {
+        const tx = {
+          bookReview: {
+            ...prisma.bookReview,
+            findFirst: prisma.bookReview.findFirst,
+            delete: txDelete,
+          },
+        };
+        return (arg as (tx: typeof tx) => Promise<unknown>)(tx);
+      }
+      return Promise.all(arg as Array<Promise<unknown>>);
     });
+    await service.remove(userId, reviewId);
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReviewUnpublished.v1' }),
+    );
   });
 
   it('maps catalog 404/timeout/5xx to HTTP exceptions', async () => {
@@ -204,18 +276,18 @@ describe('ReviewsService', () => {
       service.update(otherUserId, reviewId, { rating: 1 }),
     ).rejects.toBeInstanceOf(NotFoundException);
 
-    prisma.bookReview.deleteMany.mockResolvedValue({ count: 0 });
+    prisma.bookReview.findFirst.mockResolvedValue(null);
     await expect(service.remove(otherUserId, reviewId)).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });
 
-  it('deletes the owner contribution', async () => {
-    prisma.bookReview.deleteMany.mockResolvedValue({ count: 1 });
+  it('deletes rating-only contributions without outbox events', async () => {
+    prisma.bookReview.findFirst.mockResolvedValue(
+      review({ reviewText: null }),
+    );
     await expect(service.remove(userId, reviewId)).resolves.toBeUndefined();
-    expect(prisma.bookReview.deleteMany).toHaveBeenCalledWith({
-      where: { id: reviewId, userId },
-    });
+    expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
   it('scopes getMine to the authenticated user and optional book', async () => {

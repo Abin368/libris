@@ -6,6 +6,7 @@ import {
   ReadingStatus,
   type LibraryEntry,
 } from '../generated/prisma/client.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateLibraryEntryDto } from './dto/create-library-entry.dto.js';
 import type {
@@ -16,6 +17,10 @@ import { toLibraryEntryResponse } from './dto/library-response.dto.js';
 import type { ListLibraryQuery } from './dto/library-params.dto.js';
 import type { UpdateLibraryProgressDto } from './dto/update-library-progress.dto.js';
 import type { UpdateLibraryStatusDto } from './dto/update-library-status.dto.js';
+import { toBookAddedToLibraryOutboxEvent } from './events/book-added-to-library.event.js';
+import { toBookCompletedOutboxEvent } from './events/book-completed.event.js';
+import { toReadingProgressUpdatedOutboxEvent } from './events/reading-progress-updated.event.js';
+import { toReadingStartedOutboxEvent } from './events/reading-started.event.js';
 import {
   libraryEntryConflict,
   libraryEntryNotFound,
@@ -27,6 +32,14 @@ const isUniqueConstraintViolation = (error: unknown): boolean =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === 'P2002';
 
+function libraryEventBase(entry: Pick<LibraryEntry, 'id' | 'userId' | 'bookId'>) {
+  return {
+    userId: entry.userId,
+    bookId: entry.bookId,
+    libraryEntryId: entry.id,
+  };
+}
+
 @Injectable()
 export class LibraryService {
   private readonly logger = new Logger(LibraryService.name);
@@ -35,6 +48,8 @@ export class LibraryService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BookCatalogClient)
     private readonly bookCatalog: BookCatalogClient,
+    @Inject(OutboxWriterService)
+    private readonly outbox: OutboxWriterService,
   ) {}
 
   async add(
@@ -55,16 +70,35 @@ export class LibraryService {
     const dates = initialDatesForStatus(dto.status);
 
     try {
-      return await this.prisma.libraryEntry.create({
-        data: {
-          userId,
-          bookId: catalogBook.id,
-          status: dto.status,
-          currentPage: 0,
-          totalPagesSnapshot: catalogBook.pageCount,
-          startedAt: dates.startedAt,
-          completedAt: dates.completedAt,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const created = await tx.libraryEntry.create({
+          data: {
+            userId,
+            bookId: catalogBook.id,
+            status: dto.status,
+            currentPage: 0,
+            totalPagesSnapshot: catalogBook.pageCount,
+            startedAt: dates.startedAt,
+            completedAt: dates.completedAt,
+          },
+        });
+
+        const base = libraryEventBase(created);
+        await this.outbox.enqueue(
+          tx,
+          toBookAddedToLibraryOutboxEvent({
+            ...base,
+            status: created.status,
+          }),
+        );
+        if (created.status === ReadingStatus.CURRENTLY_READING) {
+          await this.outbox.enqueue(tx, toReadingStartedOutboxEvent(base));
+        }
+        if (created.status === ReadingStatus.READ) {
+          await this.outbox.enqueue(tx, toBookCompletedOutboxEvent(base));
+        }
+
+        return created;
       });
     } catch (error) {
       if (isUniqueConstraintViolation(error)) {
@@ -118,14 +152,36 @@ export class LibraryService {
     dto: UpdateLibraryStatusDto,
   ): Promise<LibraryEntry> {
     const existing = await this.getById(userId, id);
+    if (existing.status === dto.status) {
+      return existing;
+    }
+
     const patch = statusTransitionPatch(existing, dto.status);
 
-    return this.prisma.libraryEntry.update({
-      where: { id: existing.id },
-      data: {
-        status: dto.status,
-        ...patch,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.libraryEntry.update({
+        where: { id: existing.id },
+        data: {
+          status: dto.status,
+          ...patch,
+        },
+      });
+
+      const base = libraryEventBase(updated);
+      if (
+        updated.status === ReadingStatus.CURRENTLY_READING &&
+        existing.status !== ReadingStatus.CURRENTLY_READING
+      ) {
+        await this.outbox.enqueue(tx, toReadingStartedOutboxEvent(base));
+      }
+      if (
+        updated.status === ReadingStatus.READ &&
+        existing.status !== ReadingStatus.READ
+      ) {
+        await this.outbox.enqueue(tx, toBookCompletedOutboxEvent(base));
+      }
+
+      return updated;
     });
   }
 
@@ -143,9 +199,26 @@ export class LibraryService {
       throw progressAboveTotal();
     }
 
-    return this.prisma.libraryEntry.update({
-      where: { id: existing.id },
-      data: { currentPage: dto.currentPage },
+    if (dto.currentPage === existing.currentPage) {
+      return existing;
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.libraryEntry.update({
+        where: { id: existing.id },
+        data: { currentPage: dto.currentPage },
+      });
+
+      await this.outbox.enqueue(
+        tx,
+        toReadingProgressUpdatedOutboxEvent({
+          ...libraryEventBase(updated),
+          currentPage: updated.currentPage,
+          totalPagesSnapshot: updated.totalPagesSnapshot,
+        }),
+      );
+
+      return updated;
     });
   }
 

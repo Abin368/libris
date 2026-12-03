@@ -1,0 +1,19 @@
+import { e2eKeys } from './support/e2e-keys.js';
+import { toEnvValue } from './support/jwt-test-keys.js';
+
+process.env.JWT_ACCESS_PUBLIC_KEY = toEnvValue(e2eKeys.publicKeyPem);
+
+process.env.SOCIAL_DATABASE_URL =
+  'postgresql://social:unused@127.0.0.1:1/social_db?schema=public';
+
+process.env.USER_SERVICE_URL = 'http://127.0.0.1:3002';
+process.env.USER_SERVICE_TIMEOUT_MS = '1000';
+
+process.env.BOOK_CATALOG_SERVICE_URL = 'http://127.0.0.1:3003';
+process.env.BOOK_CATALOG_TIMEOUT_MS = '1000';
+
+process.env.ACTIVITY_CONSUMER_ENABLED = 'false';
+process.env.RABBITMQ_URL = 'amqp://unused:unused@127.0.0.1:1/unused';
+
+process.env.JWT_ISSUER = 'libris-auth';
+process.env.JWT_AUDIENCE = 'libris-api';

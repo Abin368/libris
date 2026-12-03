@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { HealthController } from './health/health.controller.js';
+import { OutboxPublisherModule } from './outbox/outbox-publisher.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 
@@ -19,6 +20,8 @@ import { ReviewsModule } from './reviews/reviews.module.js';
     PrismaModule,
     AuthModule,
     ReviewsModule,
+    // Starts itself only when OUTBOX_PUBLISHER_ENABLED=true.
+    OutboxPublisherModule,
   ],
   controllers: [HealthController],
   providers: [

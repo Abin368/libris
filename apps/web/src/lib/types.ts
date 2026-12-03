@@ -78,3 +78,16 @@ export type {
   RatingSummary,
   UpdateReviewInput,
 } from '@/lib/reviews';
+
+export type {
+  ActivityItem,
+  ActivityType,
+  FollowCounts,
+  FollowListItem,
+  ListSocialParams,
+  MyFollowingResponse,
+  PaginatedActivities,
+  PaginatedFollowList,
+  SocialActor,
+  SocialBook,
+} from '@/lib/social';

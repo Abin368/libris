@@ -9,6 +9,7 @@ describe('envValidationSchema', () => {
     BOOK_CATALOG_SERVICE_URL: 'http://localhost:3003',
     READING_SERVICE_URL: 'http://localhost:3005',
     REVIEW_SERVICE_URL: 'http://localhost:3006',
+    SOCIAL_SERVICE_URL: 'http://localhost:3007',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -204,6 +205,33 @@ describe('envValidationSchema', () => {
       'rejects REVIEW_SERVICE_URL=%j',
       (url) => {
         expect(validate({ REVIEW_SERVICE_URL: url }).error).toBeDefined();
+      },
+    );
+  });
+
+  describe('social-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.SOCIAL_SERVICE_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('requires SOCIAL_SERVICE_URL', () => {
+      expect(validate({ SOCIAL_SERVICE_URL: undefined }).error).toBeDefined();
+    });
+
+    it.each(['http://localhost:3007', 'https://social.internal:8443'])(
+      'accepts SOCIAL_SERVICE_URL=%s',
+      (url) => {
+        expect(validate({ SOCIAL_SERVICE_URL: url }).error).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3007', 'ftp://localhost:3007', 'not a url', ''])(
+      'rejects SOCIAL_SERVICE_URL=%j',
+      (url) => {
+        expect(validate({ SOCIAL_SERVICE_URL: url }).error).toBeDefined();
       },
     );
   });

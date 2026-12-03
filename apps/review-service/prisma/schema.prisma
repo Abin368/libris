@@ -35,3 +35,39 @@ model BookReview {
   @@index([userId, updatedAt])
   @@map("book_reviews")
 }
+
+enum OutboxEventStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+
+  @@map("outbox_event_status")
+}
+
+// Transactional Outbox: events are written in the same transaction as the change
+// they describe and published to the broker later. Deliberately has no relation to
+// BookReview so that outbox rows outlive the review lifecycle.
+// The add_outbox_events migration also adds CHECK constraints (retry_count >= 0,
+// event_version >= 1, published_at consistent with status) and a partial index on
+// PENDING rows; Prisma cannot express either in the schema.
+model OutboxEvent {
+  id            String @id @default(uuid()) @db.Uuid
+  aggregateType String @map("aggregate_type")
+  aggregateId   String @map("aggregate_id")
+  eventType     String @map("event_type")
+  eventVersion  Int    @map("event_version")
+  payload       Json   @db.JsonB
+
+  status      OutboxEventStatus @default(PENDING)
+  retryCount  Int               @default(0) @map("retry_count")
+  nextRetryAt DateTime          @default(now()) @map("next_retry_at") @db.Timestamptz(3)
+
+  lockedAt  DateTime? @map("locked_at") @db.Timestamptz(3)
+  lockedBy  String?   @map("locked_by")
+  lastError String?   @map("last_error")
+
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  @@map("outbox_events")
+}

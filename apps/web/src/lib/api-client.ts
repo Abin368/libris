@@ -19,6 +19,11 @@ import type {
   ReadingStatus,
   StoredBook,
   UpdateReviewInput,
+  FollowCounts,
+  ListSocialParams,
+  MyFollowingResponse,
+  PaginatedActivities,
+  PaginatedFollowList,
 } from '@/lib/types';
 
 export class ApiError extends Error {
@@ -331,5 +336,95 @@ export const api = {
     return apiFetch<null>(`/api/reviews/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  getUserProfile(userId: string) {
+    return apiFetch<ProfileResponse>(
+      `/api/users/${encodeURIComponent(userId)}`,
+    );
+  },
+
+  listFeed(params: ListSocialParams = {}) {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<PaginatedActivities>(
+      `/api/social/feed${query ? `?${query}` : ''}`,
+    );
+  },
+
+  listUserActivities(userId: string, params: ListSocialParams = {}) {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<PaginatedActivities>(
+      `/api/social/users/${encodeURIComponent(userId)}/activities${
+        query ? `?${query}` : ''
+      }`,
+    );
+  },
+
+  listFollowers(userId: string, params: ListSocialParams = {}) {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<PaginatedFollowList>(
+      `/api/social/followers/${encodeURIComponent(userId)}${
+        query ? `?${query}` : ''
+      }`,
+    );
+  },
+
+  listFollowing(userId: string, params: ListSocialParams = {}) {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<PaginatedFollowList>(
+      `/api/social/following/${encodeURIComponent(userId)}${
+        query ? `?${query}` : ''
+      }`,
+    );
+  },
+
+  myFollowing() {
+    return apiFetch<MyFollowingResponse>('/api/social/follow/me');
+  },
+
+  myFollowCounts() {
+    return apiFetch<FollowCounts>('/api/social/follow/me/counts');
+  },
+
+  followUser(userId: string) {
+    return apiFetch<{ followingId: string }>(
+      `/api/social/follow/${encodeURIComponent(userId)}`,
+      { method: 'POST' },
+    );
+  },
+
+  unfollowUser(userId: string) {
+    return apiFetch<null>(
+      `/api/social/follow/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
   },
 };

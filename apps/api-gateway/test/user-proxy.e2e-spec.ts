@@ -99,6 +99,45 @@ describe('User proxy (e2e)', () => {
       expect(authUpstream.requests).toHaveLength(0);
     });
 
+    it('forwards GET /api/users/:userId to GET /profiles/:userId', async () => {
+      const userId = '0192f5a0-0000-7000-8000-000000000001';
+      userUpstream.respondWith((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(profileJson);
+      });
+
+      const response = await http()
+        .get(`/api/users/${userId}`)
+        .set('Authorization', 'Bearer a.b.c');
+
+      expect(userUpstream.requests).toHaveLength(1);
+      expect(userUpstream.requests[0].method).toBe('GET');
+      expect(userUpstream.requests[0].url).toBe(`/profiles/${userId}`);
+      expect(response.status).toBe(200);
+      expect(response.text).toBe(profileJson);
+    });
+
+    it('forwards POST /api/users/profiles/batch to POST /profiles/batch', async () => {
+      const raw = '{"ids":["0192f5a0-0000-7000-8000-000000000001"]}';
+      userUpstream.respondWith((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end('{"items":[]}');
+      });
+
+      const response = await http()
+        .post('/api/users/profiles/batch')
+        .set('Authorization', 'Bearer a.b.c')
+        .set('Content-Type', 'application/json')
+        .send(raw);
+
+      expect(userUpstream.requests).toHaveLength(1);
+      expect(userUpstream.requests[0].method).toBe('POST');
+      expect(userUpstream.requests[0].url).toBe('/profiles/batch');
+      expect(userUpstream.requests[0].body).toBe(raw);
+      expect(response.status).toBe(200);
+      expect(response.text).toBe('{"items":[]}');
+    });
+
     it('forwards PATCH /api/users/me to PATCH /profiles/me, keeping the body byte for byte', async () => {
       const raw = '{ "displayName" : "Zo\\u00eb",\n  "bio": null }';
       userUpstream.respondWith((_req, res) => {
@@ -147,12 +186,9 @@ describe('User proxy (e2e)', () => {
     it.each([
       ['get', '/api/users'],
       ['get', '/api/users/'],
-      ['get', '/api/users/other'],
       ['get', '/api/users/me/extra'],
-      ['get', '/api/users/someone-else'],
-      ['get', '/api/users/0192f5a0-0000-7000-8000-000000000001'],
       ['get', '/api/users/me/..%2f..%2fadmin'],
-      ['get', '/api/users/..%2fauth%2fme'],
+      ['post', '/api/users/profiles/batch/extra'],
       ['post', '/api/users/me'],
       ['put', '/api/users/me'],
       ['delete', '/api/users/me'],

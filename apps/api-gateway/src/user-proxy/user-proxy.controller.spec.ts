@@ -64,6 +64,32 @@ describe('UserProxyController', () => {
     });
   });
 
+  it('maps POST /api/users/profiles/batch to POST /profiles/batch', async () => {
+    const rawBody = Buffer.from('{"ids":["11111111-1111-7111-8111-111111111111"]}');
+
+    await controller.batchProfiles(request({ rawBody }), reply);
+
+    expect(proxy.forward).toHaveBeenCalledExactlyOnceWith({
+      method: 'POST',
+      path: '/profiles/batch',
+      headers: {},
+      body: rawBody,
+    });
+  });
+
+  it('maps GET /api/users/:userId to GET /profiles/:userId', async () => {
+    const userId = '0192f5a0-0000-7000-8000-000000000001';
+
+    await controller.getById(userId, request(), reply);
+
+    expect(proxy.forward).toHaveBeenCalledExactlyOnceWith({
+      method: 'GET',
+      path: `/profiles/${userId}`,
+      headers: {},
+      body: undefined,
+    });
+  });
+
   it('replies with the upstream status, headers and body unchanged', async () => {
     proxy.forward.mockResolvedValue({
       status: 400,
@@ -103,26 +129,29 @@ describe('UserProxyController', () => {
   });
 
   describe('route table', () => {
-    it('exposes exactly GET and PATCH /api/users/me', () => {
+    it('exposes the documented user proxy routes', () => {
       const proto = UserProxyController.prototype as unknown as Record<
         string,
         unknown
       >;
       const routes = Object.getOwnPropertyNames(proto)
-        .filter((name) => name !== 'constructor')
+        .filter((name) => name !== 'constructor' && name !== 'forward')
         .map((name) => proto[name] as object)
         .filter((fn) => Reflect.hasMetadata(METHOD_METADATA, fn))
         .map((fn) => [
           Reflect.getMetadata(METHOD_METADATA, fn) as RequestMethod,
           Reflect.getMetadata(PATH_METADATA, fn) as string,
-        ]);
+        ])
+        .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
 
       expect(Reflect.getMetadata(PATH_METADATA, UserProxyController)).toBe(
         'api/users',
       );
       expect(routes).toEqual([
+        [RequestMethod.GET, ':userId'],
         [RequestMethod.GET, 'me'],
         [RequestMethod.PATCH, 'me'],
+        [RequestMethod.POST, 'profiles/batch'],
       ]);
     });
   });

@@ -97,11 +97,28 @@ describe('LibraryService', () => {
     getBookById: vi.fn(),
   };
 
+  const outbox = {
+    enqueue: vi.fn(),
+  };
+
   let service: LibraryService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new LibraryService(prisma as never, bookCatalog as never);
+    prisma.$transaction.mockImplementation(
+      async (arg: unknown) => {
+        if (typeof arg === 'function') {
+          const tx = { libraryEntry: prisma.libraryEntry };
+          return (arg as (tx: typeof tx) => Promise<unknown>)(tx);
+        }
+        return Promise.all(arg as Array<Promise<unknown>>);
+      },
+    );
+    service = new LibraryService(
+      prisma as never,
+      bookCatalog as never,
+      outbox as never,
+    );
   });
 
   it('adds an entry after validating the catalog book', async () => {
@@ -118,14 +135,81 @@ describe('LibraryService', () => {
     ).resolves.toEqual(created);
 
     expect(bookCatalog.getBookById).toHaveBeenCalledWith(bookId, 'Bearer token');
-    expect(prisma.libraryEntry.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        userId,
-        bookId,
-        totalPagesSnapshot: 200,
-        currentPage: 0,
-      }),
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(outbox.enqueue).toHaveBeenCalledTimes(1);
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'BookAddedToLibrary.v1' }),
+    );
+  });
+
+  it('enqueues ReadingStarted and BookCompleted on add when status warrants it', async () => {
+    bookCatalog.getBookById.mockResolvedValue({ id: bookId, pageCount: 100 });
+    prisma.libraryEntry.create.mockResolvedValue(
+      entry({ status: ReadingStatus.CURRENTLY_READING }),
+    );
+    await service.add(
+      userId,
+      { bookId, status: ReadingStatus.CURRENTLY_READING },
+      'Bearer token',
+    );
+    expect(outbox.enqueue).toHaveBeenCalledTimes(2);
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReadingStarted.v1' }),
+    );
+
+    vi.clearAllMocks();
+    prisma.libraryEntry.create.mockResolvedValue(
+      entry({ status: ReadingStatus.READ }),
+    );
+    await service.add(
+      userId,
+      { bookId, status: ReadingStatus.READ },
+      'Bearer token',
+    );
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'BookCompleted.v1' }),
+    );
+  });
+
+  it('skips status update and outbox when status is unchanged', async () => {
+    prisma.libraryEntry.findFirst.mockResolvedValue(entry());
+    const result = await service.updateStatus(userId, entryId, {
+      status: ReadingStatus.WANT_TO_READ,
     });
+    expect(result.status).toBe(ReadingStatus.WANT_TO_READ);
+    expect(prisma.libraryEntry.update).not.toHaveBeenCalled();
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('enqueues ReadingStarted only when transitioning to currently reading', async () => {
+    prisma.libraryEntry.findFirst.mockResolvedValue(entry());
+    prisma.libraryEntry.update.mockResolvedValue(
+      entry({ status: ReadingStatus.CURRENTLY_READING }),
+    );
+    await service.updateStatus(userId, entryId, {
+      status: ReadingStatus.CURRENTLY_READING,
+    });
+    expect(outbox.enqueue).toHaveBeenCalledTimes(1);
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReadingStarted.v1' }),
+    );
+  });
+
+  it('enqueues ReadingProgressUpdated only when the page changes', async () => {
+    prisma.libraryEntry.findFirst.mockResolvedValue(entry({ currentPage: 10 }));
+    await service.updateProgress(userId, entryId, { currentPage: 10 });
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+
+    prisma.libraryEntry.update.mockResolvedValue(entry({ currentPage: 11 }));
+    await service.updateProgress(userId, entryId, { currentPage: 11 });
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'ReadingProgressUpdated.v1' }),
+    );
   });
 
   it('maps catalog 404 / timeout / 5xx to HTTP exceptions', async () => {

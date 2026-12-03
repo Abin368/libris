@@ -1,4 +1,8 @@
-import { InternalServerErrorException, Logger } from '@nestjs/common';
+import {
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
 import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
@@ -279,6 +283,97 @@ const existingRow = (overrides: Partial<StoredRow> = {}): StoredRow => ({
 });
 
 describe('ProfilesService', () => {
+  describe('getById', () => {
+    it('returns an existing profile', async () => {
+      const row = existingRow();
+      const findUnique = vi.fn().mockResolvedValue({
+        id: row.id,
+        displayName: row.displayName,
+        bio: row.bio,
+        avatarUrl: row.avatarUrl,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      });
+      const service = new ProfilesService(
+        { userProfile: { findUnique } } as unknown as PrismaService,
+        new OutboxWriterService(),
+      );
+
+      const profile = await service.getById(USER_ID);
+
+      expect(profile).toEqual({
+        id: row.id,
+        displayName: row.displayName,
+        bio: row.bio,
+        avatarUrl: row.avatarUrl,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      });
+      expect(findUnique).toHaveBeenCalledExactlyOnceWith({
+        where: { id: USER_ID },
+        select: {
+          id: true,
+          displayName: true,
+          bio: true,
+          avatarUrl: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    });
+
+    it('throws NotFoundException when missing and does not upsert', async () => {
+      const findUnique = vi.fn().mockResolvedValue(null);
+      const upsert = vi.fn();
+      const service = new ProfilesService(
+        { userProfile: { findUnique, upsert } } as unknown as PrismaService,
+        new OutboxWriterService(),
+      );
+
+      await expect(service.getById(USER_ID)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(upsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getManyByIds', () => {
+    it('returns only existing profiles in request order', async () => {
+      const second = existingRow({ id: OTHER_USER_ID, displayName: 'Other' });
+      const findMany = vi.fn().mockResolvedValue([
+        {
+          id: second.id,
+          displayName: second.displayName,
+          bio: second.bio,
+          avatarUrl: second.avatarUrl,
+          createdAt: second.createdAt,
+          updatedAt: second.updatedAt,
+        },
+      ]);
+      const service = new ProfilesService(
+        { userProfile: { findMany } } as unknown as PrismaService,
+        new OutboxWriterService(),
+      );
+
+      const missing = '0192f5a0-0000-7000-8000-000000000099';
+      const profiles = await service.getManyByIds([missing, OTHER_USER_ID]);
+
+      expect(profiles).toHaveLength(1);
+      expect(profiles[0].id).toBe(OTHER_USER_ID);
+      expect(findMany).toHaveBeenCalledWith({
+        where: { id: { in: [missing, OTHER_USER_ID] } },
+        select: {
+          id: true,
+          displayName: true,
+          bio: true,
+          avatarUrl: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    });
+  });
+
   describe('getOrCreate', () => {
     it('returns an existing profile unchanged and emits no outbox event', async () => {
       const row = existingRow();

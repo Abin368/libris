@@ -191,12 +191,127 @@ describe('Profiles (e2e)', () => {
       expect(await rowCount(userId)).toBe(1);
     });
 
-    it('does not use an id from the path', async () => {
-      const response = await http()
-        .get(`/profiles/${randomUUID()}`)
-        .set('Authorization', bearer(newUserId()));
+    it('does not use an id from the path on /profiles/me', async () => {
+      const owner = newUserId();
+      await patchMe(owner, { displayName: 'Owner' });
+
+      const response = await getMe(owner);
+
+      expect(response.body.id).toBe(owner);
+    });
+  });
+
+  describe('GET /profiles/:userId', () => {
+    const getById = (viewerId: string, targetId: string) =>
+      http()
+        .get(`/profiles/${targetId}`)
+        .set('Authorization', bearer(viewerId));
+
+    it('returns 404 for a missing profile without creating a row', async () => {
+      const viewer = newUserId();
+      const missing = randomUUID();
+
+      const response = await getById(viewer, missing);
 
       expect(response.status).toBe(404);
+      expect(await rowCount(missing)).toBe(0);
+    });
+
+    it('returns an existing profile and omits internal fields', async () => {
+      const viewer = newUserId();
+      const target = newUserId();
+      await patchMe(target, {
+        displayName: 'Public Reader',
+        bio: 'Hello',
+        avatarUrl: 'https://example.com/a.png',
+      });
+
+      const response = await getById(viewer, target);
+
+      expect(response.status).toBe(200);
+      expect(Object.keys(response.body).sort()).toEqual(PROFILE_KEYS);
+      expect(response.body).toMatchObject({
+        id: target,
+        displayName: 'Public Reader',
+        bio: 'Hello',
+        avatarUrl: 'https://example.com/a.png',
+      });
+      expect(response.body).not.toHaveProperty('email');
+    });
+
+    it('rejects a non-UUID path parameter', async () => {
+      const response = await http()
+        .get('/profiles/not-a-uuid')
+        .set('Authorization', bearer(newUserId()));
+
+      expect(response.status).toBe(400);
+    });
+
+    it('requires authentication', async () => {
+      const response = await http().get(`/profiles/${randomUUID()}`);
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual(REJECTION);
+    });
+  });
+
+  describe('POST /profiles/batch', () => {
+    const batch = (viewerId: string, body: unknown) =>
+      http()
+        .post('/profiles/batch')
+        .set('Authorization', bearer(viewerId))
+        .send(body as object);
+
+    it('returns only existing profiles in request order', async () => {
+      const viewer = newUserId();
+      const first = newUserId();
+      const second = newUserId();
+      const missing = randomUUID();
+      await patchMe(first, { displayName: 'First' });
+      await patchMe(second, { displayName: 'Second' });
+
+      const response = await batch(viewer, {
+        ids: [second, missing, first],
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.items).toHaveLength(2);
+      expect(response.body.items[0].id).toBe(second);
+      expect(response.body.items[1].id).toBe(first);
+      expect(await rowCount(missing)).toBe(0);
+    });
+
+    it('rejects duplicate ids, empty arrays and invalid UUIDs', async () => {
+      const viewer = newUserId();
+      const id = newUserId();
+
+      expect((await batch(viewer, { ids: [] })).status).toBe(400);
+      expect(
+        (
+          await batch(viewer, {
+            ids: [id, id],
+          })
+        ).status,
+      ).toBe(400);
+      expect((await batch(viewer, { ids: ['not-a-uuid'] })).status).toBe(400);
+      expect(
+        (
+          await batch(viewer, {
+            ids: Array.from({ length: 51 }, () => randomUUID()),
+          })
+        ).status,
+      ).toBe(400);
+    });
+
+    it('does not create rows for missing ids', async () => {
+      const viewer = newUserId();
+      const missing = randomUUID();
+
+      const response = await batch(viewer, { ids: [missing] });
+
+      expect(response.status).toBe(200);
+      expect(response.body.items).toEqual([]);
+      expect(await rowCount(missing)).toBe(0);
     });
   });
 

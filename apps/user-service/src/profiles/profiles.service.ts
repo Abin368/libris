@@ -3,6 +3,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
@@ -133,6 +134,47 @@ export class ProfilesService {
    * every caller gets it. The empty `update` leaves an existing row (and its
    * `updatedAt`) untouched. Lazy creation on `GET` never emits outbox events.
    */
+  /**
+   * Returns an existing profile by user ID. Does not create a row when missing.
+   */
+  async getById(userId: string): Promise<ProfileRecord> {
+    try {
+      const row = await this.prisma.userProfile.findUnique({
+        where: { id: userId },
+        select: PROFILE_SELECT,
+      });
+      if (row === null) {
+        throw new NotFoundException('Profile not found');
+      }
+      return row;
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      this.fail('Loading the profile failed', error);
+    }
+  }
+
+  /**
+   * Loads profiles for the given IDs. Missing profiles are omitted. The
+   * returned array preserves the request order for IDs that were found.
+   */
+  async getManyByIds(ids: readonly string[]): Promise<ProfileRecord[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    try {
+      const rows = await this.prisma.userProfile.findMany({
+        where: { id: { in: [...ids] } },
+        select: PROFILE_SELECT,
+      });
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return ids.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
+    } catch (error) {
+      this.fail('Loading the profile failed', error);
+    }
+  }
+
   async getOrCreate(userId: string): Promise<ProfileRecord> {
     try {
       return await this.prisma.userProfile.upsert({

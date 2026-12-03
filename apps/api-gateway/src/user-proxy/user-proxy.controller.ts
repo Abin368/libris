@@ -1,8 +1,20 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
-import { Controller, Get, Inject, Patch, Req, Res } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 
-import { UserProxyService } from './user-proxy.service.js';
+import {
+  type UserServicePath,
+  UserProxyService,
+} from './user-proxy.service.js';
 
 /** The part of Fastify's request this controller reads. */
 export interface UserProxiedRequest {
@@ -19,7 +31,7 @@ export interface UserProxiedReply {
 }
 
 /**
- * The frontend's `/api/users/me` endpoints. Each route is declared explicitly
+ * The frontend's `/api/users/*` profile endpoints. Each route is declared explicitly
  * and mapped to a fixed user-service path, so nothing outside this list is
  * ever proxied and no client-supplied path reaches the upstream URL.
  *
@@ -34,24 +46,47 @@ export class UserProxyController {
 
   @Get('me')
   getMe(@Req() req: UserProxiedRequest, @Res() reply: UserProxiedReply) {
-    return this.forward('GET', req, reply);
+    return this.forward('GET', '/profiles/me', req, reply);
   }
 
   @Patch('me')
   updateMe(@Req() req: UserProxiedRequest, @Res() reply: UserProxiedReply) {
-    return this.forward('PATCH', req, reply);
+    return this.forward('PATCH', '/profiles/me', req, reply);
+  }
+
+  @Post('profiles/batch')
+  batchProfiles(
+    @Req() req: UserProxiedRequest,
+    @Res() reply: UserProxiedReply,
+  ) {
+    return this.forward('POST', '/profiles/batch', req, reply);
+  }
+
+  @Get(':userId')
+  getById(
+    @Param('userId') userId: string,
+    @Req() req: UserProxiedRequest,
+    @Res() reply: UserProxiedReply,
+  ) {
+    return this.forward(
+      'GET',
+      `/profiles/${encodeURIComponent(userId)}`,
+      req,
+      reply,
+    );
   }
 
   // `@Res()` without passthrough, as in the auth proxy: the upstream status is
   // sent as it is, never replaced by a Nest default.
   private async forward(
-    method: 'GET' | 'PATCH',
+    method: 'GET' | 'PATCH' | 'POST',
+    path: UserServicePath,
     req: UserProxiedRequest,
     reply: UserProxiedReply,
   ): Promise<void> {
     const upstream = await this.proxy.forward({
       method,
-      path: '/profiles/me',
+      path,
       headers: req.headers,
       body: req.rawBody,
     });

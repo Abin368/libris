@@ -11,10 +11,13 @@ import {
 import { UserProxySettings } from './user-proxy.settings.js';
 
 /** The upstream paths this proxy can ever call. */
-export type UserServicePath = '/profiles/me';
+export type UserServicePath =
+  | '/profiles/me'
+  | '/profiles/batch'
+  | `/profiles/${string}`;
 
 export interface UserUpstreamRequest {
-  method: 'GET' | 'PATCH';
+  method: 'GET' | 'PATCH' | 'POST';
   /** Fixed user-service path chosen by the route. Never client-supplied. */
   path: UserServicePath;
   headers: IncomingHttpHeaders;

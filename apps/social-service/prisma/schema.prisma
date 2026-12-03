@@ -1,0 +1,62 @@
+// Prisma schema for the Social Service database (social_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ActivityType {
+  BOOK_ADDED_TO_LIBRARY
+  READING_STARTED
+  READING_PROGRESS_UPDATED
+  BOOK_COMPLETED
+  REVIEW_PUBLISHED
+
+  @@map("activity_type")
+}
+
+/// Directed follow edge: followerId follows followingId. No cross-service FKs.
+model Follow {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  followerId  String @map("follower_id") @db.Uuid
+  followingId String @map("following_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+/// Activity feed item materialised from domain events (idempotent on eventId).
+model Activity {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  eventId String @unique @map("event_id") @db.Uuid
+
+  actorId      String       @map("actor_id") @db.Uuid
+  bookId       String       @map("book_id") @db.Uuid
+  activityType ActivityType @map("activity_type")
+
+  metadata Json @default("{}")
+
+  reviewId       String? @map("review_id") @db.Uuid
+  libraryEntryId String? @map("library_entry_id") @db.Uuid
+
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([actorId, occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([occurredAt(sort: Desc), id(sort: Desc)])
+  @@map("activities")
+}

@@ -1,7 +1,27 @@
-import { Body, Controller, Get, Header, Inject, Patch } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import {
+  type BatchProfilesDto,
+  type BatchProfilesResponse,
+  batchProfilesSchema,
+} from './dto/batch-profiles.dto.js';
+import {
+  type UserIdParam,
+  userIdParamSchema,
+} from './dto/profile-params.dto.js';
 import {
   type ProfileResponse,
   toProfileResponse,
@@ -39,5 +59,23 @@ export class ProfilesController {
     @Body({ schema: updateProfileSchema }) dto: UpdateProfileDto,
   ): Promise<ProfileResponse> {
     return toProfileResponse(await this.profiles.update(user.id, dto));
+  }
+
+  @Post('batch')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async batch(
+    @Body({ schema: batchProfilesSchema }) dto: BatchProfilesDto,
+  ): Promise<BatchProfilesResponse> {
+    const records = await this.profiles.getManyByIds(dto.ids);
+    return { items: records.map(toProfileResponse) };
+  }
+
+  @Get(':userId')
+  @Header('Cache-Control', 'no-store')
+  async getById(
+    @Param('userId', { schema: userIdParamSchema }) userId: UserIdParam,
+  ): Promise<ProfileResponse> {
+    return toProfileResponse(await this.profiles.getById(userId));
   }
 }
