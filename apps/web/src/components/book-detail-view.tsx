@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { BookReviewsSection } from '@/components/reviews/book-reviews-section';
 import {
   useAddToLibrary,
   useLibraryEntryForBook,
@@ -11,6 +12,7 @@ import {
   useSaveProviderBookToLibrary,
   useUpdateLibraryStatus,
 } from '@/hooks/use-library';
+import { useCatalogBookIdForProvider } from '@/hooks/use-reviews';
 import { ApiError } from '@/lib/api-client';
 import {
   READING_STATUS_LABELS,
@@ -38,6 +40,10 @@ export function BookDetailView({ book }: { book: DetailBook }) {
   const addStored = useAddToLibrary();
   const updateStatus = useUpdateLibraryStatus();
   const removeEntry = useRemoveLibraryEntry();
+  const providerCatalog = useCatalogBookIdForProvider(
+    stored ? undefined : book.providerVolumeId,
+  );
+  const catalogBookId = stored ? book.id : providerCatalog.data;
 
   const authors =
     book.authors.length > 0 ? book.authors.join(', ') : 'Unknown author';
@@ -271,6 +277,27 @@ export function BookDetailView({ book }: { book: DetailBook }) {
             <p className="text-sm text-ink/60">{message}</p>
           ) : null}
         </div>
+      </div>
+
+      <div className="md:col-span-2">
+        <BookReviewsSection
+          catalogBookId={catalogBookId}
+          resolvingCatalog={!stored && providerCatalog.isLoading}
+          catalogError={
+            !stored && providerCatalog.isError
+              ? providerCatalog.error instanceof ApiError
+                ? providerCatalog.error.message
+                : 'Could not resolve this book in the Libris catalog'
+              : null
+          }
+          onRetryCatalog={
+            !stored
+              ? () => {
+                  void providerCatalog.refetch();
+                }
+              : undefined
+          }
+        />
       </div>
     </div>
   );

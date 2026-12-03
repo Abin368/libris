@@ -8,6 +8,7 @@ process.env.AUTH_SERVICE_URL ??= 'http://127.0.0.1:3001';
 process.env.USER_SERVICE_URL ??= 'http://127.0.0.1:3002';
 process.env.BOOK_CATALOG_SERVICE_URL ??= 'http://127.0.0.1:3003';
 process.env.READING_SERVICE_URL ??= 'http://127.0.0.1:3005';
+process.env.REVIEW_SERVICE_URL ??= 'http://127.0.0.1:3006';
 
 // The proxy tests send many requests to the same endpoints from one address.
 // Raise the rate limits so they never interfere; rate-limit.e2e-spec.ts

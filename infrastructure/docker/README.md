@@ -4,7 +4,7 @@ Runs the backing services for local development:
 
 | Service    | Container         | Image                          | Purpose                                   |
 | ---------- | ----------------- | ------------------------------ | ----------------------------------------- |
-| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`, `reading_db`) |
+| `postgres` | `libris-postgres` | `postgres:17.6-alpine`         | Databases (`auth_db`, `user_db`, `book_db`, `reading_db`, `review_db`) |
 | `rabbitmq` | `libris-rabbitmq` | `rabbitmq:4-management-alpine` | Message broker for service-to-service events |
 
 All published ports are bound to `127.0.0.1` only, so nothing here is reachable from the network.
@@ -62,6 +62,25 @@ docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE readi
 ```
 
 Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `READING_DATABASE_URL` as
+the other service database URLs (see the root `.env.example`).
+
+#### Review database (`review_db`)
+
+The Review Service uses its own logical PostgreSQL database named `review_db`
+on the same `libris-postgres` container. Do **not** change `POSTGRES_DB` in
+Docker Compose.
+
+Create `review_db` once before applying migrations:
+
+```sql
+CREATE DATABASE review_db;
+```
+
+```powershell
+docker exec libris-postgres psql -U libris -d postgres -c "CREATE DATABASE review_db;"
+```
+
+Use the same `POSTGRES_USER` / `POSTGRES_PASSWORD` in `REVIEW_DATABASE_URL` as
 the other service database URLs (see the root `.env.example`).
 
 ### RabbitMQ

@@ -46,6 +46,8 @@ Everything else returns `404` without contacting an upstream.
 | --- | --- | --- | --- |
 | `READING_SERVICE_URL` | yes | | `http` or `https` base URL of the reading-service, e.g. `http://localhost:3005`. |
 | `READING_SERVICE_TIMEOUT_MS` | no | `5000` | Per-request upstream timeout, 100 to 60000. |
+| `REVIEW_SERVICE_URL` | yes | | `http` or `https` base URL of the review-service, e.g. `http://localhost:3006`. |
+| `REVIEW_SERVICE_TIMEOUT_MS` | no | `5000` | Per-request upstream timeout, 100 to 60000. |
 
 Add both to `apps/api-gateway/.env` (see `.env.example`). The gateway forwards `Authorization` (not cookies or identity headers); the reading-service verifies the JWT itself.
 

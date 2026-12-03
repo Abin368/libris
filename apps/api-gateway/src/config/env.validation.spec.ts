@@ -8,6 +8,7 @@ describe('envValidationSchema', () => {
     USER_SERVICE_URL: 'http://localhost:3002',
     BOOK_CATALOG_SERVICE_URL: 'http://localhost:3003',
     READING_SERVICE_URL: 'http://localhost:3005',
+    REVIEW_SERVICE_URL: 'http://localhost:3006',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -176,6 +177,33 @@ describe('envValidationSchema', () => {
       'rejects READING_SERVICE_URL=%j',
       (url) => {
         expect(validate({ READING_SERVICE_URL: url }).error).toBeDefined();
+      },
+    );
+  });
+
+  describe('review-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.REVIEW_SERVICE_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('requires REVIEW_SERVICE_URL', () => {
+      expect(validate({ REVIEW_SERVICE_URL: undefined }).error).toBeDefined();
+    });
+
+    it.each(['http://localhost:3006', 'https://review.internal:8443'])(
+      'accepts REVIEW_SERVICE_URL=%s',
+      (url) => {
+        expect(validate({ REVIEW_SERVICE_URL: url }).error).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3006', 'ftp://localhost:3006', 'not a url', ''])(
+      'rejects REVIEW_SERVICE_URL=%j',
+      (url) => {
+        expect(validate({ REVIEW_SERVICE_URL: url }).error).toBeDefined();
       },
     );
   });

@@ -22,6 +22,8 @@ export interface EnvironmentVariables {
   BOOK_CATALOG_SERVICE_TIMEOUT_MS: number;
   READING_SERVICE_URL: string;
   READING_SERVICE_TIMEOUT_MS: number;
+  REVIEW_SERVICE_URL: string;
+  REVIEW_SERVICE_TIMEOUT_MS: number;
 
   // Rate limiting of the public auth endpoints (per client IP)
   AUTH_RATE_LIMIT_LOGIN_LIMIT: number;
@@ -86,6 +88,16 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .required(),
   // Upper bound for one proxied call to the reading-service, in milliseconds.
   READING_SERVICE_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(5000),
+
+  REVIEW_SERVICE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
+  // Upper bound for one proxied call to the review-service, in milliseconds.
+  REVIEW_SERVICE_TIMEOUT_MS: Joi.number()
     .integer()
     .min(100)
     .max(60_000)

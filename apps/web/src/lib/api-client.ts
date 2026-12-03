@@ -3,16 +3,22 @@ import type {
   AuthMeResponse,
   BookDiscoveryResponse,
   BookImportResponse,
+  BookReview,
+  BookReviewsResponse,
   BookSearchResponse,
   CreateLibraryEntryInput,
+  CreateReviewInput,
   LibraryCountsResponse,
   LibraryEntry,
   LibraryListResponse,
+  ListBookReviewsParams,
   ListLibraryParams,
   ProfileResponse,
   ProviderBook,
+  RatingSummary,
   ReadingStatus,
   StoredBook,
+  UpdateReviewInput,
 } from '@/lib/types';
 
 export class ApiError extends Error {
@@ -276,5 +282,54 @@ export const api = {
       }
       throw error;
     }
+  },
+
+  listBookReviews(bookId: string, params: ListBookReviewsParams = {}) {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    const query = search.toString();
+    return apiFetch<BookReviewsResponse>(
+      `/api/reviews/books/${encodeURIComponent(bookId)}${
+        query ? `?${query}` : ''
+      }`,
+    );
+  },
+
+  bookReviewSummary(bookId: string) {
+    return apiFetch<RatingSummary>(
+      `/api/reviews/books/${encodeURIComponent(bookId)}/summary`,
+    );
+  },
+
+  myReview(bookId?: string) {
+    const query = bookId
+      ? `?bookId=${encodeURIComponent(bookId)}`
+      : '';
+    return apiFetch<BookReview | null>(`/api/reviews/me${query}`);
+  },
+
+  createReview(input: CreateReviewInput) {
+    return apiFetch<BookReview>('/api/reviews', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateReview(id: string, input: UpdateReviewInput) {
+    return apiFetch<BookReview>(`/api/reviews/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteReview(id: string) {
+    return apiFetch<null>(`/api/reviews/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 };

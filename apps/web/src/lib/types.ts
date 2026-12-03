@@ -69,3 +69,12 @@ export type {
   ListLibraryParams,
   ReadingStatus,
 } from '@/lib/library';
+
+export type {
+  BookReview,
+  BookReviewsResponse,
+  CreateReviewInput,
+  ListBookReviewsParams,
+  RatingSummary,
+  UpdateReviewInput,
+} from '@/lib/reviews';

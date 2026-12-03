@@ -1,0 +1,37 @@
+// Prisma schema for the Review Service database (review_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// One user's rating/review of one catalog book. userId is the Auth Service
+// user UUID (JWT sub). bookId is the Book Catalog Service book UUID. There
+// are no cross-database foreign keys. Catalog metadata is never duplicated.
+//
+// The init_review_schema migration also adds a CHECK constraint
+// (rating >= 1 AND rating <= 5); Prisma cannot express that in the schema.
+model BookReview {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  bookId String @map("book_id") @db.Uuid
+
+  rating     Int
+  reviewText String? @map("review_text") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([userId, bookId])
+  @@index([bookId, createdAt])
+  @@index([userId, updatedAt])
+  @@map("book_reviews")
+}
