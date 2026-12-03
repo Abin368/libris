@@ -11,6 +11,7 @@ describe('envValidationSchema', () => {
     REVIEW_SERVICE_URL: 'http://localhost:3006',
     SOCIAL_SERVICE_URL: 'http://localhost:3007',
     RECOMMENDATION_SERVICE_URL: 'http://localhost:3008',
+    NOTIFICATION_SERVICE_URL: 'http://localhost:3009',
   };
 
   const validate = (overrides: Record<string, string | undefined> = {}) =>
@@ -265,6 +266,39 @@ describe('envValidationSchema', () => {
       (url) => {
         expect(
           validate({ RECOMMENDATION_SERVICE_URL: url }).error,
+        ).toBeDefined();
+      },
+    );
+  });
+
+  describe('notification-service', () => {
+    it('applies the default timeout', () => {
+      const { error, value } = validate();
+
+      expect(error).toBeUndefined();
+      expect(value.NOTIFICATION_SERVICE_TIMEOUT_MS).toBe(5000);
+    });
+
+    it('requires NOTIFICATION_SERVICE_URL', () => {
+      expect(
+        validate({ NOTIFICATION_SERVICE_URL: undefined }).error,
+      ).toBeDefined();
+    });
+
+    it.each(['http://localhost:3009', 'https://notifications.internal:8443'])(
+      'accepts NOTIFICATION_SERVICE_URL=%s',
+      (url) => {
+        expect(
+          validate({ NOTIFICATION_SERVICE_URL: url }).error,
+        ).toBeUndefined();
+      },
+    );
+
+    it.each(['localhost:3009', 'ftp://localhost:3009', 'not a url', ''])(
+      'rejects NOTIFICATION_SERVICE_URL=%j',
+      (url) => {
+        expect(
+          validate({ NOTIFICATION_SERVICE_URL: url }).error,
         ).toBeDefined();
       },
     );

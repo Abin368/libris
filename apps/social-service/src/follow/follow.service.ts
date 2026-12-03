@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UserServiceClient } from '../user-service/user-service.client.js';
 import { UserServiceError } from '../user-service/user-service.errors.js';
@@ -15,12 +16,15 @@ import type {
 } from '../social/dto/social-response.dto.js';
 import { toActorDto } from '../social/dto/social-response.dto.js';
 import type { PaginationQuery } from '../social/dto/social-params.dto.js';
+import { toUserFollowedOutboxEvent } from './events/user-followed.event.js';
+import { toUserUnfollowedOutboxEvent } from './events/user-unfollowed.event.js';
 
 @Injectable()
 export class FollowService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(UserServiceClient) private readonly users: UserServiceClient,
+    @Inject(OutboxWriterService) private readonly outbox: OutboxWriterService,
   ) {}
 
   async follow(
@@ -50,15 +54,42 @@ export class FollowService {
       return { created: false };
     }
 
-    await this.prisma.follow.create({
-      data: { followerId, followingId },
+    await this.prisma.$transaction(async (tx) => {
+      const created = await tx.follow.create({
+        data: { followerId, followingId },
+      });
+      await this.outbox.enqueue(
+        tx,
+        toUserFollowedOutboxEvent({
+          followId: created.id,
+          followerId,
+          followingId,
+        }),
+      );
     });
     return { created: true };
   }
 
   async unfollow(followerId: string, followingId: string): Promise<void> {
-    await this.prisma.follow.deleteMany({
-      where: { followerId, followingId },
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.follow.findUnique({
+        where: {
+          followerId_followingId: { followerId, followingId },
+        },
+      });
+      if (existing === null) {
+        return;
+      }
+
+      await tx.follow.delete({ where: { id: existing.id } });
+      await this.outbox.enqueue(
+        tx,
+        toUserUnfollowedOutboxEvent({
+          followId: existing.id,
+          followerId,
+          followingId,
+        }),
+      );
     });
   }
 

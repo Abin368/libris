@@ -1,0 +1,95 @@
+// Prisma schema for the Notification Service database (notification_db).
+// The connection URL is configured in ../prisma.config.ts (Prisma 7), not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum NotificationType {
+  USER_FOLLOWED
+  REVIEW_PUBLISHED
+  BOOK_COMPLETED
+  READING_STARTED
+
+  @@map("notification_type")
+}
+
+enum NotificationResourceType {
+  USER
+  BOOK
+  REVIEW
+  LIBRARY_ENTRY
+
+  @@map("notification_resource_type")
+}
+
+/// In-app notification for a single recipient. No cross-service FKs.
+/// deliveryKey uniquely identifies one (event, recipient) delivery for idempotency.
+model Notification {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  recipientId String @map("recipient_id") @db.Uuid
+  type        NotificationType
+
+  actorId String? @map("actor_id") @db.Uuid
+
+  resourceType NotificationResourceType? @map("resource_type")
+  resourceId   String?                   @map("resource_id") @db.Uuid
+
+  title   String @db.VarChar(200)
+  message String @db.VarChar(500)
+
+  /// Source domain event id (shared across fan-out recipients for the same event).
+  eventId String @map("event_id") @db.Uuid
+
+  /// Unique per recipient delivery: typically "{eventId}:{recipientId}".
+  deliveryKey String @unique @map("delivery_key") @db.VarChar(120)
+
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientId, readAt, createdAt(sort: Desc)])
+  @@index([eventId])
+  @@map("notifications")
+}
+
+/// Local projection of Social follow edges for recipient fan-out.
+/// Updated from UserFollowed / UserUnfollowed events. No FK to Social DB.
+/// Rows may remain after unfollow (`active = false`) so out-of-order follow
+/// events with an older occurredAt cannot resurrect the relationship.
+model FollowEdge {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  followerId  String @map("follower_id") @db.Uuid
+  followingId String @map("following_id") @db.Uuid
+
+  active Boolean @default(true)
+
+  /// Last applied follow-domain event time for out-of-order safety.
+  lastEventAt DateTime @map("last_event_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([followerId, followingId])
+  @@index([followingId, active])
+  @@index([followerId])
+  @@map("follow_edges")
+}
+
+/// Processed follow lifecycle events (idempotency + ordering helper).
+model ProcessedFollowEvent {
+  eventId     String   @id @map("event_id") @db.Uuid
+  eventType   String   @map("event_type") @db.VarChar(80)
+  occurredAt  DateTime @map("occurred_at") @db.Timestamptz(3)
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@map("processed_follow_events")
+}

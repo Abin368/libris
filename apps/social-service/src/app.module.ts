@@ -9,6 +9,7 @@ import { envValidationSchema } from './config/env.validation.js';
 import { FollowModule } from './follow/follow.module.js';
 import { HealthController } from './health/health.controller.js';
 import { ActivityConsumerModule } from './messaging/activity-consumer.module.js';
+import { OutboxPublisherModule } from './outbox/outbox-publisher.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SocialModule } from './social/social.module.js';
 import { UserServiceModule } from './user-service/user-service.module.js';
@@ -27,6 +28,7 @@ import { UserServiceModule } from './user-service/user-service.module.js';
     FollowModule,
     SocialModule,
     ActivityConsumerModule,
+    OutboxPublisherModule,
   ],
   controllers: [HealthController],
   providers: [

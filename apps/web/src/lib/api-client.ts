@@ -24,9 +24,13 @@ import type {
   MyFollowingResponse,
   PaginatedActivities,
   PaginatedFollowList,
+  ListNotificationsParams,
   ListRecommendationsParams,
+  PaginatedNotifications,
   RecommendationListResponse,
+  UnreadCountResponse,
   UpdateProfileInput,
+  NotificationItem,
 } from '@/lib/types';
 
 export class ApiError extends Error {
@@ -491,5 +495,45 @@ export const api = {
       '/api/recommendations/refresh',
       { method: 'POST' },
     );
+  },
+
+  listNotifications(params: ListNotificationsParams = {}) {
+    const search = new URLSearchParams();
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    if (params.unreadOnly === true) {
+      search.set('unreadOnly', 'true');
+    }
+    const query = search.toString();
+    return apiFetch<PaginatedNotifications>(
+      `/api/notifications${query ? `?${query}` : ''}`,
+    );
+  },
+
+  notificationsUnreadCount() {
+    return apiFetch<UnreadCountResponse>('/api/notifications/unread-count');
+  },
+
+  markNotificationRead(id: string) {
+    return apiFetch<NotificationItem>(
+      `/api/notifications/${encodeURIComponent(id)}/read`,
+      { method: 'PATCH' },
+    );
+  },
+
+  markAllNotificationsRead() {
+    return apiFetch<{ updated: number }>('/api/notifications/read-all', {
+      method: 'PATCH',
+    });
+  },
+
+  deleteNotification(id: string) {
+    return apiFetch<null>(`/api/notifications/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 };

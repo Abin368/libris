@@ -3,6 +3,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import type { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { UserServiceClient } from '../user-service/user-service.client.js';
 import { UserServiceError } from '../user-service/user-service.errors.js';
@@ -17,12 +18,15 @@ describe('FollowService', () => {
     follow: {
       findUnique: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
       deleteMany: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
     };
+    $transaction: ReturnType<typeof vi.fn>;
   };
   let users: { getProfile: ReturnType<typeof vi.fn> };
+  let outbox: { enqueue: ReturnType<typeof vi.fn> };
   let service: FollowService;
 
   beforeEach(() => {
@@ -30,15 +34,21 @@ describe('FollowService', () => {
       follow: {
         findUnique: vi.fn(),
         create: vi.fn(),
+        delete: vi.fn(),
         deleteMany: vi.fn(),
         count: vi.fn(),
         findMany: vi.fn(),
       },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn(prisma),
+      ),
     };
     users = { getProfile: vi.fn() };
+    outbox = { enqueue: vi.fn().mockResolvedValue({ id: 'evt' }) };
     service = new FollowService(
       prisma as unknown as PrismaService,
       users as unknown as UserServiceClient,
+      outbox as unknown as OutboxWriterService,
     );
   });
 
@@ -48,25 +58,45 @@ describe('FollowService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('returns created false when already following', async () => {
-    users.getProfile.mockResolvedValue({ id: followingId, displayName: 'A', avatarUrl: null });
+  it('returns created false when already following without outbox write', async () => {
+    users.getProfile.mockResolvedValue({
+      id: followingId,
+      displayName: 'A',
+      avatarUrl: null,
+    });
     prisma.follow.findUnique.mockResolvedValue({ id: 'x' });
 
     const result = await service.follow(followerId, followingId, auth);
     expect(result).toEqual({ created: false });
-    expect(prisma.follow.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
-  it('creates a new follow edge', async () => {
-    users.getProfile.mockResolvedValue({ id: followingId, displayName: 'A', avatarUrl: null });
+  it('creates a new follow edge and enqueues UserFollowed', async () => {
+    users.getProfile.mockResolvedValue({
+      id: followingId,
+      displayName: 'A',
+      avatarUrl: null,
+    });
     prisma.follow.findUnique.mockResolvedValue(null);
-    prisma.follow.create.mockResolvedValue({});
+    prisma.follow.create.mockResolvedValue({
+      id: 'follow-1',
+      followerId,
+      followingId,
+    });
 
     const result = await service.follow(followerId, followingId, auth);
     expect(result).toEqual({ created: true });
     expect(prisma.follow.create).toHaveBeenCalledWith({
       data: { followerId, followingId },
     });
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        eventType: 'UserFollowed.v1',
+        aggregateId: 'follow-1',
+      }),
+    );
   });
 
   it('maps missing profile to 404', async () => {
@@ -76,11 +106,30 @@ describe('FollowService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('unfollow is idempotent', async () => {
-    prisma.follow.deleteMany.mockResolvedValue({ count: 0 });
+  it('unfollow is idempotent when no edge exists', async () => {
+    prisma.follow.findUnique.mockResolvedValue(null);
     await service.unfollow(followerId, followingId);
-    expect(prisma.follow.deleteMany).toHaveBeenCalledWith({
-      where: { followerId, followingId },
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('unfollow deletes and enqueues UserUnfollowed', async () => {
+    prisma.follow.findUnique.mockResolvedValue({
+      id: 'follow-1',
+      followerId,
+      followingId,
     });
+    prisma.follow.delete.mockResolvedValue({});
+
+    await service.unfollow(followerId, followingId);
+    expect(prisma.follow.delete).toHaveBeenCalledWith({
+      where: { id: 'follow-1' },
+    });
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        eventType: 'UserUnfollowed.v1',
+        aggregateId: 'follow-1',
+      }),
+    );
   });
 });

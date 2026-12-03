@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
+import { useUnreadNotificationCount } from '@/hooks/use-notifications';
 import { useAuthStore } from '@/stores/auth-store';
 
 export function SiteHeader({
@@ -12,6 +13,8 @@ export function SiteHeader({
 }) {
   const logout = useAuthStore((state) => state.logout);
   const router = useRouter();
+  const unreadQuery = useUnreadNotificationCount();
+  const unreadCount = unreadQuery.data?.count ?? 0;
 
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
@@ -35,6 +38,20 @@ export function SiteHeader({
           className="text-ink/70 underline-offset-4 hover:underline"
         >
           Feed
+        </Link>
+        <Link
+          href="/notifications"
+          className="relative text-ink/70 underline-offset-4 hover:underline"
+        >
+          Notifications
+          {unreadCount > 0 ? (
+            <span
+              aria-label={`${unreadCount} unread`}
+              className="ml-1 inline-flex min-w-5 items-center justify-center rounded-md bg-teal px-1.5 py-0.5 text-[11px] font-medium text-paper"
+            >
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          ) : null}
         </Link>
         <Link
           href="/library"

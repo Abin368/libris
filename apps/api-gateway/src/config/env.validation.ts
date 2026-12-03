@@ -28,6 +28,8 @@ export interface EnvironmentVariables {
   SOCIAL_SERVICE_TIMEOUT_MS: number;
   RECOMMENDATION_SERVICE_URL: string;
   RECOMMENDATION_SERVICE_TIMEOUT_MS: number;
+  NOTIFICATION_SERVICE_URL: string;
+  NOTIFICATION_SERVICE_TIMEOUT_MS: number;
 
   // Rate limiting of the public auth endpoints (per client IP)
   AUTH_RATE_LIMIT_LOGIN_LIMIT: number;
@@ -122,6 +124,16 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .required(),
   // Upper bound for one proxied call to the recommendation-service.
   RECOMMENDATION_SERVICE_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(5000),
+
+  NOTIFICATION_SERVICE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
+  // Upper bound for one proxied call to the notification-service.
+  NOTIFICATION_SERVICE_TIMEOUT_MS: Joi.number()
     .integer()
     .min(100)
     .max(60_000)

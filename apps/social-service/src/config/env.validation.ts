@@ -17,12 +17,26 @@ export interface EnvironmentVariables {
   BOOK_CATALOG_SERVICE_URL: string;
   BOOK_CATALOG_TIMEOUT_MS: number;
 
-  RABBITMQ_URL: string;
+  RABBITMQ_URL?: string;
   RABBITMQ_EXCHANGE: string;
   RABBITMQ_HEARTBEAT: number;
+  RABBITMQ_HEARTBEAT_SEC: number;
   ACTIVITY_CONSUMER_ENABLED: boolean;
   ACTIVITY_CONSUMER_QUEUE: string;
   ACTIVITY_CONSUMER_DLQ: string;
+
+  OUTBOX_PUBLISHER_ENABLED: boolean;
+  OUTBOX_POLL_INTERVAL_MS: number;
+  OUTBOX_BATCH_SIZE: number;
+  OUTBOX_LEASE_MS: number;
+  OUTBOX_MAX_RETRIES: number;
+  OUTBOX_RETRY_BASE_DELAY_MS: number;
+  OUTBOX_RETRY_MAX_DELAY_MS: number;
+  OUTBOX_CONNECT_TIMEOUT_MS: number;
+  OUTBOX_PUBLISH_TIMEOUT_MS: number;
+  OUTBOX_RECONNECT_BASE_DELAY_MS: number;
+  OUTBOX_RECONNECT_MAX_DELAY_MS: number;
+  OUTBOX_SHUTDOWN_TIMEOUT_MS: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
@@ -33,12 +47,15 @@ export const DEFAULT_RABBITMQ_EXCHANGE = 'libris.events';
 export const DEFAULT_ACTIVITY_CONSUMER_QUEUE = 'social-service.activities';
 export const DEFAULT_ACTIVITY_CONSUMER_DLQ = 'social-service.activities.dlq';
 export const DEFAULT_RABBITMQ_HEARTBEAT = 60;
+export const DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS = 5000;
+export const DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS = 30_000;
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
   /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----$/;
 
 const POSTGRES_PROTOCOLS = ['postgres:', 'postgresql:'];
+const AMQP_PROTOCOLS = ['amqp:', 'amqps:'];
 
 const postgresUrl = (value: string, helpers: Joi.CustomHelpers) => {
   let url: URL;
@@ -88,22 +105,65 @@ const ecP256PublicKey = (value: string, helpers: Joi.CustomHelpers) => {
   return normalized;
 };
 
-/** Optional when consumer is disabled; still validated if present. */
-const rabbitUrlWhenConsumer = (value: string | undefined, helpers: Joi.CustomHelpers) => {
-  const enabled = helpers.state.ancestors[0]?.ACTIVITY_CONSUMER_ENABLED === true;
-  if (!enabled) {
-    return value ?? 'amqp://127.0.0.1:1/unused';
+const amqpUrl = (value: string, helpers: Joi.CustomHelpers) => {
+  if (value === undefined || value === '') {
+    return value;
   }
-  if (value === undefined || value.length === 0) {
-    return helpers.error('any.required');
-  }
+  let url: URL;
   try {
-    const url = new URL(value);
-    if (url.protocol !== 'amqp:' && url.protocol !== 'amqps:') {
-      return helpers.error('any.invalid');
-    }
+    url = new URL(value);
   } catch {
     return helpers.error('any.invalid');
+  }
+  if (!AMQP_PROTOCOLS.includes(url.protocol) || !url.hostname) {
+    return helpers.error('any.invalid');
+  }
+  return value;
+};
+
+const retryMaxNotBelowBase = (value: number, helpers: Joi.CustomHelpers) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_RETRY_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('outbox.retryMaxBelowBase');
+  }
+  return value;
+};
+
+const publishTimeoutBelowLease = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const lease = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_LEASE_MS;
+  if (typeof lease === 'number' && value >= lease) {
+    return helpers.error('outbox.publishTimeoutNotBelowLease');
+  }
+  return value;
+};
+
+const defaultPublishTimeout = (parent: Record<string, unknown>): number => {
+  const lease = parent.OUTBOX_LEASE_MS;
+  return typeof lease === 'number' && lease <= DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS
+    ? lease - 1
+    : DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS;
+};
+
+const defaultReconnectMax = (parent: Record<string, unknown>): number => {
+  const base = parent.OUTBOX_RECONNECT_BASE_DELAY_MS;
+  return typeof base === 'number'
+    ? Math.max(DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS, base)
+    : DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS;
+};
+
+const reconnectMaxNotBelowBase = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_RECONNECT_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('outbox.reconnectMaxBelowBase');
   }
   return value;
 };
@@ -151,10 +211,40 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .default(DEFAULT_BOOK_CATALOG_TIMEOUT_MS),
 
   ACTIVITY_CONSUMER_ENABLED: Joi.boolean().default(false),
+  OUTBOX_PUBLISHER_ENABLED: Joi.boolean().default(false),
 
-  RABBITMQ_URL: Joi.string().custom(rabbitUrlWhenConsumer),
-  RABBITMQ_EXCHANGE: Joi.string().trim().min(1).max(255).default(DEFAULT_RABBITMQ_EXCHANGE),
-  RABBITMQ_HEARTBEAT: Joi.number().integer().min(0).max(600).default(DEFAULT_RABBITMQ_HEARTBEAT),
+  RABBITMQ_URL: Joi.string()
+    .allow('')
+    .optional()
+    .custom((value: string | undefined, helpers) => {
+      const parent = helpers.state.ancestors[0] as Record<string, unknown>;
+      const required =
+        parent.ACTIVITY_CONSUMER_ENABLED === true ||
+        parent.OUTBOX_PUBLISHER_ENABLED === true;
+      if (required && (value === undefined || value === '')) {
+        return helpers.error('any.required');
+      }
+      if (value === undefined || value === '') {
+        return value;
+      }
+      return amqpUrl(value, helpers);
+    })
+    .messages({
+      'any.invalid':
+        '{{#label}} must be an amqp:// or amqps:// connection URL with a host',
+    }),
+
+  RABBITMQ_EXCHANGE: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_RABBITMQ_EXCHANGE),
+  RABBITMQ_HEARTBEAT: Joi.number()
+    .integer()
+    .min(0)
+    .max(600)
+    .default(DEFAULT_RABBITMQ_HEARTBEAT),
+  RABBITMQ_HEARTBEAT_SEC: Joi.number().integer().min(5).max(300).default(30),
   ACTIVITY_CONSUMER_QUEUE: Joi.string()
     .trim()
     .min(1)
@@ -165,4 +255,67 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(1)
     .max(255)
     .default(DEFAULT_ACTIVITY_CONSUMER_DLQ),
+
+  OUTBOX_POLL_INTERVAL_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(50),
+  OUTBOX_LEASE_MS: Joi.number()
+    .integer()
+    .min(5000)
+    .max(600_000)
+    .default(30_000),
+  OUTBOX_MAX_RETRIES: Joi.number().integer().min(1).max(100).default(10),
+  OUTBOX_RETRY_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_RETRY_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(3_600_000)
+    .default(60_000)
+    .custom(retryMaxNotBelowBase)
+    .messages({
+      'outbox.retryMaxBelowBase':
+        '{{#label}} must be greater than or equal to OUTBOX_RETRY_BASE_DELAY_MS',
+    }),
+  OUTBOX_CONNECT_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(5000),
+  OUTBOX_PUBLISH_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(500)
+    .max(60_000)
+    .default(defaultPublishTimeout)
+    .custom(publishTimeoutBelowLease)
+    .messages({
+      'outbox.publishTimeoutNotBelowLease':
+        '{{#label}} must be less than OUTBOX_LEASE_MS',
+    }),
+  OUTBOX_RECONNECT_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_RECONNECT_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(300_000)
+    .default(defaultReconnectMax)
+    .custom(reconnectMaxNotBelowBase)
+    .messages({
+      'outbox.reconnectMaxBelowBase':
+        '{{#label}} must be greater than or equal to OUTBOX_RECONNECT_BASE_DELAY_MS',
+    }),
+  OUTBOX_SHUTDOWN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(10_000),
 });

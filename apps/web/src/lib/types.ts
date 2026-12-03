@@ -98,3 +98,12 @@ export type {
   SocialActor,
   SocialBook,
 } from '@/lib/social';
+
+export type {
+  ListNotificationsParams,
+  NotificationItem,
+  NotificationResourceType,
+  NotificationType,
+  PaginatedNotifications,
+  UnreadCountResponse,
+} from '@/lib/notifications';

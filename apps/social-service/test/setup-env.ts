@@ -13,6 +13,7 @@ process.env.BOOK_CATALOG_SERVICE_URL = 'http://127.0.0.1:3003';
 process.env.BOOK_CATALOG_TIMEOUT_MS = '1000';
 
 process.env.ACTIVITY_CONSUMER_ENABLED = 'false';
+process.env.OUTBOX_PUBLISHER_ENABLED = 'false';
 process.env.RABBITMQ_URL = 'amqp://unused:unused@127.0.0.1:1/unused';
 
 process.env.JWT_ISSUER = 'libris-auth';
