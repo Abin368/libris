@@ -35,6 +35,8 @@ const sampleProviderBook = (
   coverImageUrl: 'https://books.google.com/cover',
   isbn10: '0441172717',
   isbn13: '9780441172719',
+  averageRating: 4.5,
+  ratingsCount: 1200,
   ...overrides,
 });
 
@@ -152,6 +154,8 @@ describe('BooksService', () => {
         maxResults: 20,
         startIndex: 0,
         language: undefined,
+        orderBy: undefined,
+        printType: 'books',
       });
       expect(prisma.book.create).not.toHaveBeenCalled();
       expect(result).toEqual({
@@ -205,33 +209,65 @@ describe('BooksService', () => {
   });
 
   describe('discovery', () => {
-    it('returns the default curated sections', async () => {
+    it('returns featured shelves then the default curated sections', async () => {
       googleBooks.search.mockImplementation(async ({ query }) => ({
         totalItems: 1,
-        books: [sampleProviderBook({ title: String(query) })],
+        books: [
+          sampleProviderBook({
+            providerVolumeId: `vol-${String(query)}`,
+            title: String(query),
+          }),
+        ],
       }));
 
       const result = await service.discovery({});
 
       expect(result.sections).toHaveLength(DEFAULT_DISCOVERY_SECTIONS.length);
       expect(result.sections.every((s) => s.status === 'ok')).toBe(true);
-      expect(result.sections[0]).toMatchObject({
-        id: 'popular-fiction',
-        title: 'Popular Fiction',
-      });
+      expect(result.sections.map((s) => s.id).slice(0, 3)).toEqual([
+        'latest-releases',
+        'popular-books',
+        'popular-fiction',
+      ]);
       expect(prisma.book.create).not.toHaveBeenCalled();
     });
 
-    it('filters sections by genres', async () => {
-      googleBooks.search.mockResolvedValue({
-        totalItems: 0,
-        books: [],
-      });
+    it('keeps featured shelves when filtering by genres', async () => {
+      googleBooks.search.mockImplementation(async ({ query }) => ({
+        totalItems: 1,
+        books: [
+          sampleProviderBook({
+            providerVolumeId: `vol-${String(query)}`,
+            title: String(query),
+          }),
+        ],
+      }));
 
       const result = await service.discovery({ genres: 'fantasy,romance' });
 
-      expect(result.sections.map((s) => s.id)).toEqual(['fantasy', 'romance']);
-      expect(googleBooks.search).toHaveBeenCalledTimes(2);
+      expect(result.sections.map((s) => s.id)).toEqual([
+        'latest-releases',
+        'popular-books',
+        'fantasy',
+        'romance',
+      ]);
+      expect(googleBooks.search).toHaveBeenCalledTimes(4);
+      expect(googleBooks.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: 'fiction',
+          orderBy: 'newest',
+          printType: 'books',
+          language: 'en',
+        }),
+      );
+      expect(googleBooks.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: 'subject:fiction',
+          orderBy: 'relevance',
+          printType: 'books',
+          language: 'en',
+        }),
+      );
     });
 
     it('keeps successful sections when one section fails', async () => {
@@ -239,25 +275,119 @@ describe('BooksService', () => {
         if (String(query).includes('fantasy')) {
           throw new GoogleBooksError('NETWORK');
         }
-        return { totalItems: 1, books: [sampleProviderBook()] };
+        const q = String(query);
+        return {
+          totalItems: 1,
+          books: [
+            sampleProviderBook({
+              providerVolumeId: `vol-${q}`,
+              title: q.includes('romance') ? 'Romance Hit' : q,
+              isbn10: null,
+              isbn13: null,
+            }),
+          ],
+        };
       });
 
       const result = await service.discovery({
         genres: 'fantasy,romance',
       });
 
-      expect(result.sections).toEqual([
+      expect(result.sections.map((section) => section.id)).toEqual([
+        'latest-releases',
+        'popular-books',
+        'fantasy',
+        'romance',
+      ]);
+      expect(result.sections.find((section) => section.id === 'fantasy')).toEqual(
         expect.objectContaining({
-          id: 'fantasy',
           status: 'unavailable',
           books: [],
         }),
+      );
+      expect(result.sections.find((section) => section.id === 'romance')).toEqual(
         expect.objectContaining({
-          id: 'romance',
           status: 'ok',
-          books: [expect.objectContaining({ title: 'Dune' })],
+          books: [expect.objectContaining({ title: 'Romance Hit' })],
         }),
+      );
+      expect(
+        result.sections.find((section) => section.id === 'latest-releases')
+          ?.status,
+      ).toBe('ok');
+    });
+
+    it('dedupes books that already appeared in earlier shelves', async () => {
+      const shared = sampleProviderBook({
+        providerVolumeId: 'shared-vol',
+        title: 'Shared Hit',
+        averageRating: 4.8,
+        ratingsCount: 9000,
+      });
+      googleBooks.search.mockResolvedValue({
+        totalItems: 1,
+        books: [shared],
+      });
+
+      const result = await service.discovery({ genres: 'fantasy' });
+
+      expect(result.sections[0]?.books).toEqual([
+        expect.objectContaining({ providerVolumeId: 'shared-vol' }),
       ]);
+      expect(result.sections[1]?.books).toEqual([]);
+      expect(result.sections[2]?.books).toEqual([]);
+    });
+
+    it('fills a later newest shelf from remaining candidates after dedupe', async () => {
+      const first = sampleProviderBook({
+        providerVolumeId: 'vol-1',
+        title: 'First Newest',
+        publishedDate: '2026-01-01',
+        isbn10: '1111111111',
+        isbn13: '9781111111111',
+      });
+      const second = sampleProviderBook({
+        providerVolumeId: 'vol-2',
+        title: 'Second Newest',
+        publishedDate: '2025-12-01',
+        isbn10: '2222222222',
+        isbn13: '9782222222222',
+      });
+      googleBooks.search.mockImplementation(async ({ query }) => {
+        if (query === 'fiction') {
+          // Latest takes vol-1; fantasy still has vol-2 in its candidate page.
+          return { totalItems: 1, books: [first] };
+        }
+        if (query === 'subject:fiction') {
+          return { totalItems: 0, books: [] };
+        }
+        if (query === 'fantasy') {
+          return { totalItems: 2, books: [first, second] };
+        }
+        return { totalItems: 0, books: [] };
+      });
+
+      const result = await service.discovery({ genres: 'fantasy' });
+
+      expect(
+        result.sections.find((section) => section.id === 'latest-releases')
+          ?.books,
+      ).toEqual([expect.objectContaining({ providerVolumeId: 'vol-1' })]);
+      expect(
+        result.sections.find((section) => section.id === 'fantasy')?.books,
+      ).toEqual([expect.objectContaining({ providerVolumeId: 'vol-2' })]);
+    });
+
+    it('does not cache discovery responses when every ok shelf is empty', async () => {
+      googleBooks.search.mockResolvedValue({
+        totalItems: 0,
+        books: [],
+      });
+
+      await service.discovery({ genres: 'fantasy' });
+      await service.discovery({ genres: 'fantasy' });
+
+      expect(googleBooks.search).toHaveBeenCalledTimes(6);
     });
 
     it('serves a cached discovery response on the second call', async () => {
@@ -270,7 +400,8 @@ describe('BooksService', () => {
       const second = await service.discovery({ genres: 'fantasy' });
 
       expect(second).toEqual(first);
-      expect(googleBooks.search).toHaveBeenCalledTimes(1);
+      // Featured (2) + fantasy (1) = 3 searches on first call only.
+      expect(googleBooks.search).toHaveBeenCalledTimes(3);
     });
 
     it('does not cache a fully unavailable discovery response', async () => {
@@ -279,7 +410,33 @@ describe('BooksService', () => {
       await service.discovery({ genres: 'fantasy' });
       await service.discovery({ genres: 'fantasy' });
 
-      expect(googleBooks.search).toHaveBeenCalledTimes(2);
+      // Featured (2) + fantasy (1) per call × 2 = 6.
+      expect(googleBooks.search).toHaveBeenCalledTimes(6);
+    });
+  });
+
+  describe('search orderBy', () => {
+    it('forwards orderBy=newest to Google Books', async () => {
+      googleBooks.search.mockResolvedValue({
+        totalItems: 0,
+        books: [],
+      });
+
+      await service.search({
+        q: 'subject:fiction',
+        maxResults: 12,
+        startIndex: 0,
+        orderBy: 'newest',
+      });
+
+      expect(googleBooks.search).toHaveBeenCalledWith({
+        query: 'subject:fiction',
+        maxResults: 12,
+        startIndex: 0,
+        language: undefined,
+        orderBy: 'newest',
+        printType: 'books',
+      });
     });
   });
 

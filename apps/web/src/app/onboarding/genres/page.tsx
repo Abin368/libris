@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
+import { SiteHeader } from '@/components/site-header';
 import { SUPPORTED_GENRES, type GenreId } from '@/lib/genres';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
@@ -56,24 +56,20 @@ export default function GenreOnboardingPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center px-4 py-10">
-      <div className="surface-panel">
-        <Link
-          href="/"
-          className="font-display text-4xl tracking-tight text-accent"
-        >
-          Libris
-        </Link>
-        <h1 className="mt-4 text-3xl font-semibold text-ink">
-          What do you like to read?
-        </h1>
-        <p className="mt-3 text-base text-secondary">
-          Choose one or more genres. These shape discovery and recommendations.
-          Preferences sync to your Libris account so they follow you across
-          devices.
-        </p>
+    <main className="page-shell-wide">
+      <SiteHeader greeting="Tune what Libris surfaces for you" />
 
-        <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <section className="mx-auto w-full max-w-3xl space-y-6">
+        <div>
+          <h1 className="font-display text-4xl text-ink">Your interests</h1>
+          <p className="mt-2 max-w-2xl text-sm text-ink/65">
+            Choose one or more genres. These shape discovery and
+            recommendations. Preferences sync to your Libris account so they
+            follow you across devices.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {SUPPORTED_GENRES.map((genre) => {
             const active = selected.includes(genre.id as GenreId);
             return (
@@ -104,16 +100,16 @@ export default function GenreOnboardingPage() {
           })}
         </div>
 
-        {error ? <p className="mt-5 text-base text-red-300">{error}</p> : null}
+        {error ? <p className="text-base text-red-300">{error}</p> : null}
 
-        <div className="mt-8 flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => void continueWithSelection()}
             disabled={busy}
             className="btn-primary"
           >
-            {busy ? 'Saving…' : 'Continue'}
+            {busy ? 'Saving…' : 'Save interests'}
           </button>
           <button
             type="button"
@@ -124,7 +120,7 @@ export default function GenreOnboardingPage() {
             Skip for now
           </button>
         </div>
-      </div>
+      </section>
     </main>
   );
 }

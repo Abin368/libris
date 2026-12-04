@@ -21,8 +21,14 @@ import {
   DISCOVERY_FETCH_CONCURRENCY,
   DISCOVERY_SECTION_LIMIT,
   resolveDiscoverySections,
+  type DiscoveryRanking,
   type DiscoverySectionDefinition,
 } from './books.discovery.js';
+import {
+  excludeBooksSeenEarlier,
+  rememberBooks,
+  selectDiscoveryBooks,
+} from './books.discovery-quality.js';
 import { rethrowAsGoogleBooksHttpException } from './books.errors.js';
 import { assertCoverImageUrl } from './cover-image-url.js';
 import type { DiscoveryBooksQuery } from './dto/discovery-books.dto.js';
@@ -32,9 +38,9 @@ import {
   type BookSearchResponse,
   type DiscoverySectionResponse,
   type ProviderBookResponse,
-  type StoredBookResponse,
   toProviderBookResponse,
   toStoredBookResponse,
+  type StoredBookResponse,
 } from './dto/book-response.dto.js';
 import {
   type CoverIssueReportResponse,
@@ -52,6 +58,14 @@ import type {
 import type { SearchBooksQuery } from './dto/search-books.dto.js';
 import { TtlCache } from './discovery-cache.js';
 import { DiscoveryCacheSettings } from './discovery-cache.settings.js';
+
+type DiscoverySectionLoadResult = {
+  id: string;
+  title: string;
+  status: 'ok' | 'unavailable';
+  ranking: DiscoveryRanking;
+  candidates: ProviderBookResponse[];
+};
 
 const BOOK_SELECT = {
   id: true,
@@ -131,6 +145,8 @@ export class BooksService {
         maxResults: query.maxResults,
         startIndex: query.startIndex,
         language: query.language,
+        orderBy: query.orderBy,
+        printType: 'books',
       });
       const books = await this.applyCatalogCoverOverrides(
         result.books.map(toProviderBookResponse),
@@ -163,15 +179,23 @@ export class BooksService {
       return cached;
     }
 
-    const resolved = await mapWithConcurrency(
+    const loaded = await mapWithConcurrency(
       sections,
       DISCOVERY_FETCH_CONCURRENCY,
       (section) => this.loadDiscoverySection(section),
     );
-    const response = { sections: resolved };
-    // Only cache when at least one section succeeded — avoid locking in a
-    // fully unavailable page after a transient Google outage.
-    if (resolved.some((section) => section.status === 'ok')) {
+    const response = {
+      // Exclude earlier-shelf books before truncating so overlapping newest
+      // queries (e.g. Latest + New Fiction) still fill later shelves.
+      sections: this.assembleDiscoverySections(loaded),
+    };
+    // Only cache when at least one shelf has books — avoid locking in empty
+    // ok sections after a sparse Google response.
+    if (
+      response.sections.some(
+        (section) => section.status === 'ok' && section.books.length > 0,
+      )
+    ) {
       this.discoveryCache.set(cacheKey, response);
     }
     return response;
@@ -497,21 +521,34 @@ export class BooksService {
 
   private async loadDiscoverySection(
     section: DiscoverySectionDefinition,
-  ): Promise<DiscoverySectionResponse> {
+  ): Promise<DiscoverySectionLoadResult> {
     try {
+      const fetchLimit = Math.min(
+        40,
+        Math.max(
+          DISCOVERY_SECTION_LIMIT,
+          section.fetchLimit ?? DISCOVERY_SECTION_LIMIT,
+        ),
+      );
       const result = await this.googleBooks.search({
         query: section.query,
-        maxResults: DISCOVERY_SECTION_LIMIT,
+        maxResults: fetchLimit,
         startIndex: 0,
+        orderBy: section.orderBy,
+        printType: 'books',
+        // Prefer English metadata for homepage shelves; search still accepts
+        // any language via the public search endpoint.
+        language: 'en',
       });
-      const books = await this.applyCatalogCoverOverrides(
+      const overridden = await this.applyCatalogCoverOverrides(
         result.books.map(toProviderBookResponse),
       );
       return {
         id: section.id,
         title: section.title,
         status: 'ok',
-        books,
+        ranking: section.ranking ?? 'provider',
+        candidates: overridden,
       };
     } catch (error) {
       const reason = isGoogleBooksError(error)
@@ -526,9 +563,43 @@ export class BooksService {
         id: section.id,
         title: section.title,
         status: 'unavailable',
-        books: [],
+        ranking: section.ranking ?? 'provider',
+        candidates: [],
       };
     }
+  }
+
+  /**
+   * Prefer unique covers across shelves: Latest Releases wins, then Popular
+   * Books, then genre shelves. Drop already-seen candidates before ranking so
+   * later shelves can fill from the rest of the provider page.
+   */
+  private assembleDiscoverySections(
+    sections: DiscoverySectionLoadResult[],
+  ): DiscoverySectionResponse[] {
+    const seen = new Set<string>();
+    return sections.map((section) => {
+      if (section.status !== 'ok') {
+        return {
+          id: section.id,
+          title: section.title,
+          status: 'unavailable',
+          books: [],
+        };
+      }
+      const remaining = excludeBooksSeenEarlier(section.candidates, seen);
+      const books = selectDiscoveryBooks(remaining, {
+        limit: DISCOVERY_SECTION_LIMIT,
+        ranking: section.ranking,
+      });
+      rememberBooks(seen, books);
+      return {
+        id: section.id,
+        title: section.title,
+        status: 'ok',
+        books,
+      };
+    });
   }
 
   /**

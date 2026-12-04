@@ -11,6 +11,11 @@ const searchMock = vi.fn();
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ category: 'mystery' }),
+  useRouter: () => ({
+    back: vi.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+  }),
 }));
 
 vi.mock('next/link', () => ({
@@ -122,8 +127,12 @@ describe('DiscoverCategoryPage', () => {
     await waitFor(() =>
       expect(screen.getAllByTestId('book-card')).toHaveLength(23),
     );
-    expect(searchMock).toHaveBeenNthCalledWith(1, 'subject:mystery', 0, 12);
-    expect(searchMock).toHaveBeenNthCalledWith(2, 'subject:mystery', 12, 12);
+    expect(searchMock).toHaveBeenNthCalledWith(1, 'mystery', 0, 12, {
+      orderBy: 'newest',
+    });
+    expect(searchMock).toHaveBeenNthCalledWith(2, 'mystery', 12, 12, {
+      orderBy: 'newest',
+    });
   });
 
   it('shows empty state when the provider returns no books', async () => {

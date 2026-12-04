@@ -11,18 +11,31 @@ import {
 import {
   DISCOVERY_CATEGORY_PAGE_SIZE,
   GOOGLE_BOOKS_MAX_RESULTS_PER_PAGE,
+  type DiscoveryOrderBy,
+  type DiscoveryRankBy,
 } from '@/lib/discovery-categories';
 import { useAuthStore } from '@/stores/auth-store';
 
+export type InfiniteBookSearchOptions = {
+  orderBy?: DiscoveryOrderBy;
+  rankBy?: DiscoveryRankBy;
+};
+
 export const bookSearchKeys = {
   all: ['search'] as const,
-  infinite: (q: string, pageSize: number) =>
-    [...bookSearchKeys.all, 'infinite', q, pageSize] as const,
+  infinite: (
+    q: string,
+    pageSize: number,
+    orderBy: DiscoveryOrderBy | 'default' = 'default',
+    rankBy: DiscoveryRankBy | 'none' = 'none',
+  ) =>
+    [...bookSearchKeys.all, 'infinite', q, pageSize, orderBy, rankBy] as const,
 };
 
 export function useInfiniteBookSearch(
   query: string | undefined,
   pageSize = DISCOVERY_CATEGORY_PAGE_SIZE,
+  options: InfiniteBookSearchOptions = {},
 ) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const trimmed = query?.trim() ?? '';
@@ -31,14 +44,23 @@ export function useInfiniteBookSearch(
     Math.max(1, pageSize),
     GOOGLE_BOOKS_MAX_RESULTS_PER_PAGE,
   );
+  const orderBy = options.orderBy;
+  const rankBy = options.rankBy ?? 'none';
   const fetchLockRef = useRef(false);
 
   const result = useInfiniteQuery({
-    queryKey: bookSearchKeys.infinite(trimmed, clampedPageSize),
+    queryKey: bookSearchKeys.infinite(
+      trimmed,
+      clampedPageSize,
+      orderBy ?? 'default',
+      rankBy,
+    ),
     enabled,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      api.search(trimmed, pageParam, clampedPageSize),
+      api.search(trimmed, pageParam, clampedPageSize, {
+        orderBy,
+      }),
     getNextPageParam: (lastPage, _pages, lastPageParam) =>
       nextSearchStartIndex(lastPage, lastPageParam, clampedPageSize),
     // Manual Retry on the category page; avoid silent background retries.
@@ -46,8 +68,11 @@ export function useInfiniteBookSearch(
   });
 
   const books = useMemo(
-    () => flattenInfiniteSearchPages(result.data?.pages),
-    [result.data?.pages],
+    () =>
+      flattenInfiniteSearchPages(result.data?.pages, {
+        rankBy: rankBy === 'popularity' ? 'popularity' : 'none',
+      }),
+    [result.data?.pages, rankBy],
   );
 
   const totalItems = result.data?.pages[0]?.totalItems ?? 0;

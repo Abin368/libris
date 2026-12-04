@@ -227,12 +227,20 @@ export const api = {
     return apiFetch<BookDiscoveryResponse>(`/api/books/discovery${query}`);
   },
 
-  search(q: string, startIndex = 0, maxResults = 12) {
+  search(
+    q: string,
+    startIndex = 0,
+    maxResults = 12,
+    options?: { orderBy?: 'relevance' | 'newest' },
+  ) {
     const params = new URLSearchParams({
       q,
       startIndex: String(startIndex),
       maxResults: String(maxResults),
     });
+    if (options?.orderBy) {
+      params.set('orderBy', options.orderBy);
+    }
     return apiFetch<BookSearchResponse>(`/api/books/search?${params}`);
   },
 

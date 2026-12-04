@@ -1,9 +1,9 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { BookCover } from '@/components/book-cover';
 import { LANDING_BOOK_COVERS } from '@/lib/landing-books';
 
 const FEATURES = [
@@ -152,34 +152,52 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div
-            className="relative mx-auto w-full max-w-md lg:max-w-none"
-            aria-hidden="true"
-          >
+          <div className="relative mx-auto w-full max-w-md lg:max-w-none">
             <div className="pointer-events-none absolute -inset-8 rounded-full bg-accent/15 blur-3xl" />
-            <div className="relative grid grid-cols-3 gap-3 sm:gap-4">
-              {LANDING_BOOK_COVERS.slice(0, 6).map((book, index) => (
-                <div
-                  key={book.id}
-                  className={`relative aspect-[2/3] overflow-hidden rounded-md bg-elevated shadow-glow-sm ring-1 ring-border ${
-                    index % 3 === 1
-                      ? 'translate-y-4 sm:translate-y-6'
-                      : index % 3 === 2
+            <div className="relative space-y-3 sm:space-y-4">
+              <div className="grid grid-cols-3 gap-3 sm:gap-4">
+                {LANDING_BOOK_COVERS.slice(0, 3).map((book, index) => (
+                  <div
+                    key={book.id}
+                    className={`relative aspect-[2/3] overflow-hidden rounded-md bg-elevated shadow-glow-sm ring-1 ring-border ${
+                      index === 1
+                        ? 'translate-y-4 sm:translate-y-6'
+                        : index === 2
+                          ? 'translate-y-2 sm:translate-y-3'
+                          : ''
+                    } motion-safe:transition-transform motion-safe:duration-500`}
+                  >
+                    <BookCover
+                      title={book.title}
+                      authors={[book.author]}
+                      coverImageUrl={book.coverImageUrl}
+                      sizes="(max-width: 1024px) 30vw, 140px"
+                      priority
+                      sharpenGoogleCover={false}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="mx-auto grid max-w-[70%] grid-cols-2 gap-3 sm:gap-4">
+                {LANDING_BOOK_COVERS.slice(3).map((book, index) => (
+                  <div
+                    key={book.id}
+                    className={`relative aspect-[2/3] overflow-hidden rounded-md bg-elevated shadow-glow-sm ring-1 ring-border ${
+                      index === 0
                         ? 'translate-y-2 sm:translate-y-3'
-                        : ''
-                  } motion-safe:transition-transform motion-safe:duration-500`}
-                >
-                  <Image
-                    src={book.coverImageUrl}
-                    alt=""
-                    fill
-                    className="object-cover"
-                    sizes="(max-width: 1024px) 30vw, 140px"
-                    unoptimized
-                    priority={index < 3}
-                  />
-                </div>
-              ))}
+                        : 'translate-y-4 sm:translate-y-6'
+                    } motion-safe:transition-transform motion-safe:duration-500`}
+                  >
+                    <BookCover
+                      title={book.title}
+                      authors={[book.author]}
+                      coverImageUrl={book.coverImageUrl}
+                      sizes="(max-width: 1024px) 30vw, 140px"
+                      sharpenGoogleCover={false}
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -194,26 +212,25 @@ export function LandingPage() {
                 A shelf worth lingering over
               </h2>
               <p className="mt-3 text-lg text-secondary">
-                From timeless classics to contemporary favourites — start with
-                books readers return to again and again.
+                Contemporary favourites and enduring adventures — five titles
+                worth lingering over before you build your own shelf.
               </p>
             </div>
 
-            <ul className="mt-10 flex gap-4 overflow-x-auto pb-2 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible md:grid-cols-6">
+            <ul className="mt-10 flex gap-4 overflow-x-auto pb-2 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible md:grid-cols-5">
               {LANDING_BOOK_COVERS.map((book) => (
                 <li
                   key={book.id}
                   className="w-28 shrink-0 sm:w-auto"
                 >
                   <figure className="space-y-3">
-                    <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border">
-                      <Image
-                        src={book.coverImageUrl}
-                        alt={`Cover of ${book.title} by ${book.author}`}
-                        fill
-                        className="object-cover"
+                    <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-elevated shadow-glow-sm ring-1 ring-border">
+                      <BookCover
+                        title={book.title}
+                        authors={[book.author]}
+                        coverImageUrl={book.coverImageUrl}
                         sizes="112px"
-                        unoptimized
+                        sharpenGoogleCover={false}
                       />
                     </div>
                     <figcaption>

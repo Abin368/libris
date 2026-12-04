@@ -118,8 +118,9 @@ function AuthenticatedHomePage() {
         <div>
           <h2 className="font-display text-4xl text-ink">Discover books</h2>
           <p className="mt-2 text-base text-secondary">
-            Provider results stay outside your catalog until you explicitly save
-            a book.
+            Browse latest releases, popular titles ranked from Google Books
+            ratings, and genre shelves. Provider results stay outside your
+            catalog until you explicitly save a book.
           </p>
         </div>
 

@@ -25,6 +25,10 @@ export default function DiscoverCategoryPage() {
   const search = useInfiniteBookSearch(
     category?.query,
     DISCOVERY_CATEGORY_PAGE_SIZE,
+    {
+      orderBy: category?.orderBy,
+      rankBy: category?.rankBy,
+    },
   );
 
   if (!accessToken) {
@@ -87,8 +91,8 @@ export default function DiscoverCategoryPage() {
               {category.title}
             </h1>
             <p className="mt-2 max-w-2xl text-base text-secondary">
-              More books from Google Books for this shelf. Results load in batches
-              of {DISCOVERY_CATEGORY_PAGE_SIZE}.
+              {category.description ??
+                `More books from Google Books for this shelf. Results load in batches of ${DISCOVERY_CATEGORY_PAGE_SIZE}.`}
             </p>
           </div>
         </div>

@@ -11,6 +11,10 @@ export interface ProviderBook {
   coverImageUrl: string | null;
   isbn10: string | null;
   isbn13: string | null;
+  /** Google Books community average when supplied by the provider. */
+  averageRating?: number | null;
+  /** Google Books ratings count when supplied by the provider. */
+  ratingsCount?: number | null;
 }
 
 export interface StoredBook extends ProviderBook {

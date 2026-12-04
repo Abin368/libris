@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import { BookCover } from '@/components/book-cover';
+import { OverflowMenu } from '@/components/overflow-menu';
 import {
   useRemoveLibraryEntry,
   useUpdateLibraryProgress,
@@ -40,6 +41,11 @@ export function LibraryEntryCard({
   const removeEntry = useRemoveLibraryEntry();
   const [pageDraft, setPageDraft] = useState(String(entry.currentPage));
   const [message, setMessage] = useState<string | null>(null);
+  const [progressOpen, setProgressOpen] = useState(false);
+
+  useEffect(() => {
+    setPageDraft(String(entry.currentPage));
+  }, [entry.currentPage]);
 
   const percent = progressPercent(
     entry.currentPage,
@@ -50,8 +56,12 @@ export function LibraryEntryCard({
     updateStatus.isPending ||
     updateProgress.isPending ||
     removeEntry.isPending;
+  const isReading = entry.status === 'CURRENTLY_READING';
 
   async function onStatusChange(status: ReadingStatus) {
+    if (status === entry.status) {
+      return;
+    }
     setMessage(null);
     try {
       await updateStatus.mutateAsync({ id: entry.id, status });
@@ -78,6 +88,7 @@ export function LibraryEntryCard({
     try {
       await updateProgress.mutateAsync({ id: entry.id, currentPage: next });
       setMessage('Progress saved');
+      setProgressOpen(false);
     } catch (error) {
       setMessage(
         error instanceof ApiError ? error.message : 'Could not update progress',
@@ -104,104 +115,192 @@ export function LibraryEntryCard({
         ? '…'
         : 'Unknown author';
 
+  const href = `/books/${encodeURIComponent(entry.bookId)}`;
+
+  const overflowItems = [
+    ...(isReading
+      ? [
+          {
+            id: 'update-progress',
+            label: progressOpen ? 'Hide progress editor' : 'Update progress',
+            onSelect: () => {
+              setProgressOpen((value) => !value);
+            },
+          },
+        ]
+      : []),
+    ...STATUS_OPTIONS.filter((status) => status !== entry.status).map(
+      (status) => ({
+        id: `status-${status}`,
+        label:
+          status === 'READ'
+            ? 'Mark as read'
+            : `Move to ${READING_STATUS_LABELS[status].toLowerCase()}`,
+        onSelect: () => {
+          if (!busy) {
+            void onStatusChange(status);
+          }
+        },
+      }),
+    ),
+    {
+      id: 'remove',
+      label: 'Remove from library',
+      onSelect: () => {
+        if (!busy) {
+          void onRemove();
+        }
+      },
+    },
+  ];
+
   return (
-    <article className="flex flex-col gap-3 border-b border-ink/10 py-5 sm:flex-row sm:gap-5">
-      <Link
-        href={`/books/${encodeURIComponent(entry.bookId)}`}
-        className="relative mx-auto block aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-md bg-elevated shadow-sm ring-1 ring-border sm:mx-0"
-      >
-        <BookCover
-          title={title}
-          authors={book?.authors}
-          coverImageUrl={book?.coverImageUrl}
-          categories={book?.categories}
-          sizes="112px"
-        />
-      </Link>
+    <article className="group flex h-full min-w-0 flex-col">
+      <div className="relative">
+        <Link
+          href={href}
+          className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
+        >
+          <BookCover
+            title={title}
+            authors={book?.authors}
+            coverImageUrl={book?.coverImageUrl}
+            categories={book?.categories}
+            sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
+          />
+        </Link>
 
-      <div className="min-w-0 flex-1 space-y-3">
-        <div>
-          <Link
-            href={`/books/${encodeURIComponent(entry.bookId)}`}
-            className="font-display text-2xl text-ink hover:underline"
-          >
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-end p-1.5">
+          <div className="pointer-events-auto">
+            <OverflowMenu
+              label={`More actions for ${title}`}
+              items={overflowItems}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-2 flex min-h-0 flex-1 flex-col">
+        <Link href={href} className="block min-h-[3.5rem]">
+          <h3 className="line-clamp-2 text-base font-semibold leading-snug text-ink">
             {title}
-          </Link>
-          <p className="mt-1 text-sm text-ink/65">{authors}</p>
-          <p className="mt-2 text-xs uppercase tracking-[0.18em] text-teal">
-            {READING_STATUS_LABELS[entry.status]}
-          </p>
-        </div>
+          </h3>
+          <p className="mt-1 line-clamp-1 text-sm text-secondary">{authors}</p>
+        </Link>
 
-        <div className="text-sm text-ink/70">
-          {entry.totalPagesSnapshot ? (
-            <p>
-              Page {entry.currentPage} of {entry.totalPagesSnapshot}
-              {percent !== null ? ` · ${percent}%` : ''}
-            </p>
-          ) : (
-            <p>Page {entry.currentPage}</p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm text-ink/75">
-            Status
-            <select
-              className="mt-1 block rounded-md border border-ink/15 bg-elevated px-2 py-1.5 text-ink"
-              value={entry.status}
-              disabled={busy}
-              onChange={(event) =>
-                void onStatusChange(event.target.value as ReadingStatus)
-              }
-            >
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {READING_STATUS_LABELS[status]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <form
-            onSubmit={onProgressSubmit}
-            className="flex flex-wrap items-end gap-2"
-          >
-            <label className="text-sm text-ink/75">
-              Current page
-              <input
-                type="number"
-                min={0}
-                max={maxPage}
-                value={pageDraft}
-                disabled={busy}
-                onChange={(event) => setPageDraft(event.target.value)}
-                className="mt-1 block w-24 rounded-md border border-ink/15 bg-elevated px-2 py-1.5 text-ink"
+        <div className="mt-auto flex flex-col gap-1.5 pt-2">
+          {isReading ? (
+            <div className="space-y-1.5">
+              <ReadingProgressBar
+                percent={percent}
+                currentPage={entry.currentPage}
+                totalPages={entry.totalPagesSnapshot}
               />
-            </label>
+              {progressOpen ? (
+                <form
+                  onSubmit={onProgressSubmit}
+                  className="flex flex-wrap items-end gap-2"
+                >
+                  <label className="text-xs text-ink/70">
+                    Page
+                    <input
+                      type="number"
+                      min={0}
+                      max={maxPage}
+                      value={pageDraft}
+                      disabled={busy}
+                      onChange={(event) => setPageDraft(event.target.value)}
+                      className="input-field mt-1 block w-20 px-2 py-1.5 text-sm"
+                      aria-label="Current page"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="btn-ghost px-2.5 py-1.5 text-sm"
+                  >
+                    Save
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setProgressOpen(true)}
+                  className="btn-ghost self-start px-2.5 py-1.5 text-sm"
+                >
+                  Update progress
+                </button>
+              )}
+            </div>
+          ) : null}
+
+          {entry.status === 'WANT_TO_READ' ? (
             <button
-              type="submit"
+              type="button"
               disabled={busy}
-              className="rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/80 disabled:opacity-60"
+              onClick={() => void onStatusChange('CURRENTLY_READING')}
+              className="btn-ghost self-start px-2.5 py-1.5 text-sm"
             >
-              Save page
+              Start reading
             </button>
-          </form>
+          ) : null}
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void onRemove()}
-            className="rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/70 hover:border-ink/30 disabled:opacity-60"
-          >
-            Remove
-          </button>
+          {message ? (
+            <p
+              className={`text-sm leading-snug ${
+                message.toLowerCase().includes('fail') ||
+                message.toLowerCase().includes('could not') ||
+                message.toLowerCase().includes('exceed') ||
+                message.toLowerCase().includes('enter')
+                  ? 'text-red-300'
+                  : 'text-secondary'
+              }`}
+              role="status"
+            >
+              {message}
+            </p>
+          ) : null}
         </div>
-
-        {message ? (
-          <p className="text-sm text-ink/55">{message}</p>
-        ) : null}
       </div>
     </article>
+  );
+}
+
+function ReadingProgressBar({
+  percent,
+  currentPage,
+  totalPages,
+}: {
+  percent: number | null;
+  currentPage: number;
+  totalPages: number | null;
+}) {
+  const value = percent ?? 0;
+  const label =
+    percent !== null
+      ? `${percent}% complete`
+      : totalPages
+        ? `Page ${currentPage} of ${totalPages}`
+        : `Page ${currentPage}`;
+
+  return (
+    <div className="space-y-1">
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? undefined}
+        aria-valuetext={label}
+        aria-label="Reading progress"
+        className="h-1.5 overflow-hidden rounded-full bg-ink/15"
+      >
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-300"
+          style={{ width: `${value}%` }}
+        />
+      </div>
+      <p className="text-xs text-secondary">{label}</p>
+    </div>
   );
 }

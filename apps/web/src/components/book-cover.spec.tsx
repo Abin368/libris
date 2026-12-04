@@ -75,6 +75,21 @@ describe('BookCover', () => {
     expect(within(container).getByText('Broken Cover')).toBeTruthy();
   });
 
+  it('upgrades soft Google search thumbnails to zoom=2', () => {
+    const zoom1 =
+      'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=1&source=gbs_api';
+    render(
+      <BookCover
+        title="Sharper Cover"
+        authors={['Author']}
+        coverImageUrl={zoom1}
+      />,
+    );
+    const image = screen.getByTestId('cover-image');
+    expect(image.getAttribute('src')).toContain('zoom=2');
+    expect(image.getAttribute('src')).not.toContain('zoom=1');
+  });
+
   it('retries zoom=1 when Google returns a horizontal strip', async () => {
     const zoom3 =
       'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=3&source=gbs_api';

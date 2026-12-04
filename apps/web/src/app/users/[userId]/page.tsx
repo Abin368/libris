@@ -67,10 +67,10 @@ export default function UserProfilePage() {
   const displayName = displayActorName(profile?.displayName);
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-4 py-8 sm:px-6">
+    <main className="page-shell-wide">
       <SiteHeader />
 
-      <section className="mt-10 space-y-8">
+      <section className="w-full max-w-3xl space-y-8">
         {profileQuery.isLoading ? (
           <p className="text-sm text-ink/60">Loading profile…</p>
         ) : null}

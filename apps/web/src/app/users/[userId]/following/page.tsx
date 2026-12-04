@@ -15,10 +15,10 @@ export default function UserFollowingPage() {
   const name = displayActorName(profileQuery.data?.displayName);
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-4 py-8 sm:px-6">
+    <main className="page-shell-wide">
       <SiteHeader />
 
-      <section className="mt-10 space-y-6">
+      <section className="w-full max-w-3xl space-y-6">
         <div>
           <Link
             href={`/users/${userId}`}

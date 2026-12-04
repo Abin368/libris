@@ -11,6 +11,7 @@ import { BooksService } from './../src/books/books.service.js';
 import { PrismaClient } from './../src/generated/prisma/client.js';
 import { GoogleBooksError } from './../src/google-books/google-books.errors.js';
 import { GoogleBooksService } from './../src/google-books/google-books.service.js';
+import { PrismaService } from './../src/prisma/prisma.service.js';
 import { e2eKeys } from './support/e2e-keys.js';
 import { signTestToken, TEST_USER_ID } from './support/jwt-test-keys.js';
 
@@ -21,6 +22,7 @@ describe('Books API (e2e)', () => {
     getVolume: ReturnType<typeof vi.fn>;
   };
   let booksService: BooksService;
+  let prisma: PrismaService;
 
   const authHeader = () => `Bearer ${signTestToken(e2eKeys.privateKey)}`;
 
@@ -45,6 +47,7 @@ describe('Books API (e2e)', () => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     booksService = app.get(BooksService);
+    prisma = app.get(PrismaService);
   });
 
   afterAll(async () => {
@@ -57,6 +60,8 @@ describe('Books API (e2e)', () => {
     vi.restoreAllMocks();
     // restoreAllMocks clears the Prisma $connect stub used for boot; re-apply.
     vi.spyOn(PrismaClient.prototype, '$connect').mockResolvedValue(undefined);
+    // Cover-override lookups should not require a live book_db in these tests.
+    vi.spyOn(prisma.book, 'findMany').mockResolvedValue([]);
   });
 
   const http = () => request(app.getHttpServer());
@@ -102,6 +107,8 @@ describe('Books API (e2e)', () => {
             coverImageUrl: null,
             isbn10: null,
             isbn13: '9780441172719',
+            averageRating: 4.5,
+            ratingsCount: 100,
           },
         ],
       });
@@ -119,6 +126,8 @@ describe('Books API (e2e)', () => {
             providerVolumeId: 'vol-1',
             title: 'Dune',
             isbn13: '9780441172719',
+            averageRating: 4.5,
+            ratingsCount: 100,
           }),
         ],
       });
@@ -127,12 +136,33 @@ describe('Books API (e2e)', () => {
         maxResults: 10,
         startIndex: 0,
         language: 'en',
+        orderBy: undefined,
+        printType: 'books',
+      });
+    });
+
+    it('accepts orderBy=newest', async () => {
+      googleBooks.search.mockResolvedValue({ totalItems: 0, books: [] });
+
+      await http()
+        .get('/books/search')
+        .query({ q: 'subject:fiction', orderBy: 'newest', maxResults: 12 })
+        .set('Authorization', authHeader())
+        .expect(200);
+
+      expect(googleBooks.search).toHaveBeenCalledWith({
+        query: 'subject:fiction',
+        maxResults: 12,
+        startIndex: 0,
+        language: undefined,
+        orderBy: 'newest',
+        printType: 'books',
       });
     });
   });
 
   describe('GET /books/discovery', () => {
-    it('returns curated default sections', async () => {
+    it('returns featured shelves then curated default sections', async () => {
       googleBooks.search.mockResolvedValue({ totalItems: 0, books: [] });
 
       const response = await http()
@@ -141,6 +171,8 @@ describe('Books API (e2e)', () => {
         .expect(200);
 
       expect(response.body.sections.map((s: { id: string }) => s.id)).toEqual([
+        'latest-releases',
+        'popular-books',
         'popular-fiction',
         'fantasy',
         'science-fiction',
@@ -156,7 +188,7 @@ describe('Books API (e2e)', () => {
       ).toBe(true);
     });
 
-    it('filters by genres and isolates section failures', async () => {
+    it('keeps featured shelves, filters by genres, and isolates section failures', async () => {
       googleBooks.search.mockImplementation(async ({ query }) => {
         if (String(query).includes('fantasy')) {
           throw new GoogleBooksError('TIMEOUT');
@@ -165,18 +197,22 @@ describe('Books API (e2e)', () => {
           totalItems: 1,
           books: [
             {
-              providerVolumeId: 'r1',
-              title: 'Romance Book',
-              authors: [],
+              providerVolumeId: `id-${String(query)}`,
+              title: String(query).includes('romance')
+                ? 'Romance Book'
+                : 'Other Book',
+              authors: ['Author'],
               description: null,
               publisher: null,
-              publishedDate: null,
+              publishedDate: '2024',
               pageCount: null,
               categories: [],
               language: null,
-              coverImageUrl: null,
+              coverImageUrl: 'https://books.google.com/cover',
               isbn10: null,
               isbn13: null,
+              averageRating: 4,
+              ratingsCount: 10,
             },
           ],
         };
@@ -188,20 +224,28 @@ describe('Books API (e2e)', () => {
         .set('Authorization', authHeader())
         .expect(200);
 
-      expect(response.body.sections).toEqual([
-        {
-          id: 'fantasy',
-          title: 'Fantasy',
-          status: 'unavailable',
-          books: [],
-        },
-        {
-          id: 'romance',
-          title: 'Romance',
-          status: 'ok',
-          books: [expect.objectContaining({ title: 'Romance Book' })],
-        },
+      expect(response.body.sections.map((s: { id: string }) => s.id)).toEqual([
+        'latest-releases',
+        'popular-books',
+        'fantasy',
+        'romance',
       ]);
+      expect(response.body.sections).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'fantasy',
+            title: 'Fantasy',
+            status: 'unavailable',
+            books: [],
+          }),
+          expect.objectContaining({
+            id: 'romance',
+            title: 'Romance',
+            status: 'ok',
+            books: [expect.objectContaining({ title: 'Romance Book' })],
+          }),
+        ]),
+      );
     });
   });
 
@@ -275,6 +319,8 @@ describe('Books API (e2e)', () => {
         coverImageUrl: null,
         isbn10: null,
         isbn13: null,
+        averageRating: null,
+        ratingsCount: null,
       });
 
       const response = await http()

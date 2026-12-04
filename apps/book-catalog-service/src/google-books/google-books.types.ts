@@ -26,6 +26,10 @@ export interface GoogleBooksVolumeInfo {
   pageCount?: number;
   categories?: string[];
   language?: string;
+  /** Google Books community average (typically 1–5). Not a global rank. */
+  averageRating?: number;
+  /** Number of Google Books ratings contributing to averageRating. */
+  ratingsCount?: number;
   imageLinks?: GoogleBooksImageLinks;
   industryIdentifiers?: GoogleBooksIndustryIdentifier[];
 }
@@ -59,13 +63,24 @@ export interface NormalizedGoogleBook {
   coverImageUrl: string | null;
   isbn10: string | null;
   isbn13: string | null;
+  /** Provider community average rating when present; never fabricated. */
+  averageRating: number | null;
+  /** Provider ratings count when present; never fabricated. */
+  ratingsCount: number | null;
 }
+
+export type GoogleBooksOrderBy = 'relevance' | 'newest';
+export type GoogleBooksPrintType = 'all' | 'books' | 'magazines';
 
 export interface GoogleBooksSearchParams {
   query: string;
   maxResults?: number;
   startIndex?: number;
   language?: string;
+  /** Google volumes.list orderBy. Default is provider relevance. */
+  orderBy?: GoogleBooksOrderBy;
+  /** Restrict to books / magazines when set. */
+  printType?: GoogleBooksPrintType;
 }
 
 export interface GoogleBooksSearchResult {

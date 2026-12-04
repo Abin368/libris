@@ -49,10 +49,10 @@ export default function NotificationsPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-4 py-8 sm:px-6">
+    <main className="page-shell-wide">
       <SiteHeader greeting="Updates from your reading circle" />
 
-      <section className="mt-10 space-y-6">
+      <section className="w-full max-w-3xl space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-4xl text-ink">Notifications</h1>

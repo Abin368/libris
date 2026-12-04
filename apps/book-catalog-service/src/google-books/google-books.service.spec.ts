@@ -145,6 +145,23 @@ describe('GoogleBooksService', () => {
     });
   });
 
+  it('forwards orderBy=newest and printType=books on volumes.list', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ totalItems: 0, items: [] }));
+
+    await serviceFor().search({
+      query: 'subject:fiction',
+      orderBy: 'newest',
+      printType: 'books',
+      maxResults: 12,
+    });
+
+    const url = calledAsUrl(fetchMock.mock.calls[0]![0]);
+    expect(url.searchParams.get('q')).toBe('subject:fiction');
+    expect(url.searchParams.get('orderBy')).toBe('newest');
+    expect(url.searchParams.get('printType')).toBe('books');
+    expect(url.searchParams.get('maxResults')).toBe('12');
+  });
+
   it('gets a single volume by id', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({

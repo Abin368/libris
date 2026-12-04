@@ -73,8 +73,28 @@ describe('useInfiniteBookSearch', () => {
     );
 
     await waitFor(() => expect(result.current.books).toHaveLength(12));
-    expect(searchMock).toHaveBeenCalledWith('subject:mystery', 0, 12);
+    expect(searchMock).toHaveBeenCalledWith('subject:mystery', 0, 12, {
+      orderBy: undefined,
+    });
     expect(result.current.hasNextPage).toBe(true);
+  });
+
+  it('forwards orderBy=newest for latest releases browsing', async () => {
+    searchMock.mockResolvedValueOnce({
+      totalItems: 12,
+      books: Array.from({ length: 12 }, (_, index) => book(`n${index}`)),
+    });
+
+    const { result } = renderHook(
+      () =>
+        useInfiniteBookSearch('subject:fiction', 12, { orderBy: 'newest' }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.books).toHaveLength(12));
+    expect(searchMock).toHaveBeenCalledWith('subject:fiction', 0, 12, {
+      orderBy: 'newest',
+    });
   });
 
   it('appends the next batch without duplicating existing books', async () => {
@@ -103,7 +123,9 @@ describe('useInfiniteBookSearch', () => {
     expect(
       result.current.books.map((item) => item.providerVolumeId),
     ).toEqual(['a', 'b', 'shared', 'c', 'd']);
-    expect(searchMock).toHaveBeenNthCalledWith(2, 'subject:romance', 3, 3);
+    expect(searchMock).toHaveBeenNthCalledWith(2, 'subject:romance', 3, 3, {
+      orderBy: undefined,
+    });
   });
 
   it('ignores repeated fetchMore while a request is in flight or exhausted', async () => {
@@ -198,6 +220,8 @@ describe('useInfiniteBookSearch', () => {
     await waitFor(() =>
       expect(result.current.books[0]?.providerVolumeId).toBe('romance-1'),
     );
-    expect(searchMock).toHaveBeenLastCalledWith('subject:romance', 0, 12);
+    expect(searchMock).toHaveBeenLastCalledWith('subject:romance', 0, 12, {
+      orderBy: undefined,
+    });
   });
 });

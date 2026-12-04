@@ -3,6 +3,9 @@
  * Used for /discover/[category] routes and “View more” links.
  * Queries must stay aligned with backend DEFAULT_DISCOVERY_SECTIONS.
  */
+export type DiscoveryOrderBy = 'relevance' | 'newest';
+export type DiscoveryRankBy = 'none' | 'popularity';
+
 export interface DiscoveryCategory {
   /** Stable section id from the discovery API. */
   id: string;
@@ -13,62 +16,119 @@ export interface DiscoveryCategory {
   query: string;
   /** Tokens that resolve to this category (id, slug, aliases). */
   aliases: readonly string[];
+  /** Forwarded to GET /api/books/search as orderBy when set. */
+  orderBy?: DiscoveryOrderBy;
+  /**
+   * Client-side ranking for accumulated infinite-scroll results.
+   * `popularity` uses Google averageRating × ratingsCount (not a global chart).
+   */
+  rankBy?: DiscoveryRankBy;
+  /** Short honest blurb for the category page. */
+  description?: string;
 }
 
 export const DISCOVERY_CATEGORIES: readonly DiscoveryCategory[] = [
   {
+    id: 'latest-releases',
+    slug: 'latest-releases',
+    title: 'Latest Releases',
+    query: 'fiction',
+    aliases: [
+      'latest-releases',
+      'latest',
+      'newest',
+      'new-releases',
+      'new releases',
+    ],
+    orderBy: 'newest',
+    description:
+      'Recently published fiction from Google Books (orderBy=newest). Volumes without a usable publication date are shown later and are not labelled as new releases.',
+  },
+  {
+    id: 'popular-books',
+    slug: 'popular',
+    title: 'Popular Books',
+    query: 'subject:fiction',
+    aliases: ['popular-books', 'popular', 'bestsellers'],
+    orderBy: 'relevance',
+    rankBy: 'popularity',
+    description:
+      'Ranked from Google Books relevance results using available ratings (ratings count × average rating). This is not a definitive global popularity ranking.',
+  },
+  {
     id: 'popular-fiction',
     slug: 'fiction',
-    title: 'Popular Fiction',
-    query: 'subject:fiction',
-    aliases: ['popular-fiction', 'fiction', 'popular fiction'],
+    title: 'New Fiction',
+    query: 'fiction',
+    aliases: ['popular-fiction', 'fiction', 'popular fiction', 'new fiction'],
+    orderBy: 'newest',
+    description:
+      'Recently published fiction from Google Books (orderBy=newest).',
   },
   {
     id: 'fantasy',
     slug: 'fantasy',
     title: 'Fantasy',
-    query: 'subject:fantasy',
+    query: 'fantasy',
     aliases: ['fantasy'],
+    orderBy: 'newest',
+    description:
+      'Recently published fantasy from Google Books (orderBy=newest).',
   },
   {
     id: 'science-fiction',
     slug: 'science-fiction',
     title: 'Science Fiction',
-    query: 'subject:"science fiction"',
+    query: 'science fiction',
     aliases: ['science-fiction', 'sci-fi', 'scifi', 'science fiction'],
+    orderBy: 'newest',
+    description:
+      'Recently published science fiction from Google Books (orderBy=newest).',
   },
   {
     id: 'mystery-thriller',
     slug: 'mystery',
     title: 'Mystery and Thriller',
-    query: 'subject:mystery',
+    query: 'mystery',
     aliases: [
       'mystery-thriller',
       'mystery',
       'thriller',
       'mystery and thriller',
     ],
+    orderBy: 'newest',
+    description:
+      'Recently published mystery and thriller titles from Google Books (orderBy=newest).',
   },
   {
     id: 'romance',
     slug: 'romance',
     title: 'Romance',
-    query: 'subject:romance',
+    query: 'romance',
     aliases: ['romance'],
+    orderBy: 'newest',
+    description:
+      'Recently published romance from Google Books (orderBy=newest).',
   },
   {
     id: 'self-help',
     slug: 'self-help',
     title: 'Self-help',
-    query: 'subject:"self-help"',
+    query: 'self help',
     aliases: ['self-help', 'self help', 'selfhelp'],
+    orderBy: 'newest',
+    description:
+      'Recently published self-help titles from Google Books (orderBy=newest).',
   },
   {
     id: 'technology',
     slug: 'technology',
     title: 'Technology',
-    query: 'subject:technology',
+    query: 'technology',
     aliases: ['technology', 'tech'],
+    orderBy: 'newest',
+    description:
+      'Recently published technology titles from Google Books (orderBy=newest).',
   },
 ] as const;
 

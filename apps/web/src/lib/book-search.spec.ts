@@ -4,10 +4,16 @@ import {
   flattenInfiniteSearchPages,
   mergeBookPages,
   nextSearchStartIndex,
+  popularityScore,
+  rankBooksByPopularity,
 } from '@/lib/book-search';
 import type { BookSearchResponse, ProviderBook } from '@/lib/types';
 
-function book(id: string, title = id): ProviderBook {
+function book(
+  id: string,
+  title = id,
+  overrides: Partial<ProviderBook> = {},
+): ProviderBook {
   return {
     providerVolumeId: id,
     title,
@@ -21,6 +27,9 @@ function book(id: string, title = id): ProviderBook {
     coverImageUrl: null,
     isbn10: null,
     isbn13: null,
+    averageRating: null,
+    ratingsCount: null,
+    ...overrides,
   };
 }
 
@@ -41,6 +50,36 @@ describe('book search pagination helpers', () => {
     expect(
       flattenInfiniteSearchPages(pages).map((item) => item.providerVolumeId),
     ).toEqual(['1', '2', '3']);
+  });
+
+  it('ranks flattened pages by Google rating signals when requested', () => {
+    const pages: BookSearchResponse[] = [
+      {
+        totalItems: 3,
+        books: [
+          book('a', 'A', { averageRating: 5, ratingsCount: 2 }),
+          book('b', 'B', { averageRating: 4, ratingsCount: 100 }),
+        ],
+      },
+      {
+        totalItems: 3,
+        books: [book('c', 'C', { averageRating: null, ratingsCount: null })],
+      },
+    ];
+    expect(popularityScore(book('b', 'B', { averageRating: 4, ratingsCount: 100 }))).toBe(
+      400,
+    );
+    expect(
+      flattenInfiniteSearchPages(pages, { rankBy: 'popularity' }).map(
+        (item) => item.providerVolumeId,
+      ),
+    ).toEqual(['b', 'a', 'c']);
+    expect(
+      rankBooksByPopularity([
+        book('z', 'Z', { averageRating: 3, ratingsCount: 10 }),
+        book('y', 'Y', { averageRating: 3, ratingsCount: 10 }),
+      ]).map((item) => item.providerVolumeId),
+    ).toEqual(['z', 'y']);
   });
 
   it('computes next startIndex and stops at end or empty page', () => {

@@ -25,6 +25,18 @@ describe('searchBooksQuerySchema', () => {
     });
   });
 
+  it('accepts orderBy newest and relevance', () => {
+    expect(
+      searchBooksQuerySchema.parse({ q: 'subject:fiction', orderBy: 'newest' }),
+    ).toMatchObject({ orderBy: 'newest' });
+    expect(
+      searchBooksQuerySchema.parse({
+        q: 'subject:fiction',
+        orderBy: 'relevance',
+      }),
+    ).toMatchObject({ orderBy: 'relevance' });
+  });
+
   it('rejects a blank query', () => {
     expect(() => searchBooksQuerySchema.parse({ q: '   ' })).toThrow();
   });
@@ -35,9 +47,12 @@ describe('searchBooksQuerySchema', () => {
     ).toThrow();
   });
 
-  it('rejects unknown query keys', () => {
+  it('rejects unknown orderBy values and unknown query keys', () => {
     expect(() =>
-      searchBooksQuerySchema.parse({ q: 'dune', orderBy: 'newest' }),
+      searchBooksQuerySchema.parse({ q: 'dune', orderBy: 'popularity' }),
+    ).toThrow();
+    expect(() =>
+      searchBooksQuerySchema.parse({ q: 'dune', printType: 'books' }),
     ).toThrow();
   });
 });

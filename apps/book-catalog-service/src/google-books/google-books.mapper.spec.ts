@@ -46,29 +46,29 @@ describe('upgradeGoogleBooksCoverZoom', () => {
   const coverBase =
     'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&source=gbs_api';
 
-  it('keeps zoom=1 and strips edge=curl', () => {
+  it('upgrades zoom=1 to zoom=2 and strips edge=curl', () => {
     expect(
       upgradeGoogleBooksCoverZoom(
         'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api&zoom=1',
       ),
-    ).toBe(`${coverBase}&zoom=1`);
+    ).toBe(`${coverBase}&zoom=2`);
   });
 
-  it('normalizes zoom=5 down to zoom=1 and strips edge=curl', () => {
+  it('normalizes zoom=5 up to zoom=2 and strips edge=curl', () => {
     expect(
       upgradeGoogleBooksCoverZoom(
         'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&edge=curl&source=gbs_api&zoom=5',
       ),
-    ).toBe(`${coverBase}&zoom=1`);
+    ).toBe(`${coverBase}&zoom=2`);
   });
 
-  it('sets zoom=1 when zoom is missing on a recognized cover URL', () => {
+  it('sets zoom=2 when zoom is missing on a recognized cover URL', () => {
     expect(
       upgradeGoogleBooksCoverZoom(
         'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1',
       ),
     ).toBe(
-      'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=1',
+      'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=2',
     );
   });
 
@@ -134,13 +134,47 @@ describe('mapGoogleVolume', () => {
       categories: ['Computers'],
       language: 'en',
       coverImageUrl:
-        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=1',
+        'https://books.google.com/books/content?id=zyTCAgAAQBAJ&printsec=frontcover&img=1&zoom=2',
       isbn10: '0135957052',
       isbn13: '9780135957059',
+      averageRating: null,
+      ratingsCount: null,
     });
   });
 
-  it('upgrades http thumbnail zoom=1 to https zoom=1 and strips edge=curl', () => {
+  it('maps averageRating and ratingsCount when Google supplies them', () => {
+    expect(
+      mapGoogleVolume({
+        id: 'rated',
+        volumeInfo: {
+          title: 'Rated',
+          averageRating: 4.55,
+          ratingsCount: 321,
+        },
+      }),
+    ).toMatchObject({
+      averageRating: 4.6,
+      ratingsCount: 321,
+    });
+  });
+
+  it('drops invalid rating metadata instead of fabricating values', () => {
+    expect(
+      mapGoogleVolume({
+        id: 'bad-ratings',
+        volumeInfo: {
+          title: 'Bad',
+          averageRating: 9,
+          ratingsCount: -3,
+        },
+      }),
+    ).toMatchObject({
+      averageRating: null,
+      ratingsCount: null,
+    });
+  });
+
+  it('upgrades http thumbnail zoom=1 to https zoom=2 and strips edge=curl', () => {
     expect(
       mapGoogleVolume({
         id: 'vol-zoom',
@@ -153,7 +187,7 @@ describe('mapGoogleVolume', () => {
         },
       })?.coverImageUrl,
     ).toBe(
-      'https://books.google.com/books/content?id=vol-zoom&printsec=frontcover&img=1&zoom=1',
+      'https://books.google.com/books/content?id=vol-zoom&printsec=frontcover&img=1&zoom=2',
     );
   });
 
@@ -212,6 +246,8 @@ describe('mapGoogleVolume', () => {
       coverImageUrl: null,
       isbn10: null,
       isbn13: null,
+      averageRating: null,
+      ratingsCount: null,
     });
   });
 

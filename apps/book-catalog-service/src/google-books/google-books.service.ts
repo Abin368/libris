@@ -62,6 +62,16 @@ export class GoogleBooksService {
           search.set('langRestrict', language);
         }
       }
+      if (params.orderBy === 'newest' || params.orderBy === 'relevance') {
+        search.set('orderBy', params.orderBy);
+      }
+      if (
+        params.printType === 'books' ||
+        params.printType === 'magazines' ||
+        params.printType === 'all'
+      ) {
+        search.set('printType', params.printType);
+      }
     });
 
     const payload = await this.requestJson<GoogleBooksVolumesListResponse>(

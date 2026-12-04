@@ -5,6 +5,7 @@ import { useEffect, useState, type SyntheticEvent } from 'react';
 
 import {
   googleBooksSafeCoverUrl,
+  googleBooksSharperCoverUrl,
   isUsableCoverAspect,
 } from '@/lib/google-books-cover';
 
@@ -16,6 +17,8 @@ export interface BookCoverProps {
   className?: string;
   sizes?: string;
   priority?: boolean;
+  /** When false, keep the provided Google cover zoom (needed when zoom=2 is a blank proof). */
+  sharpenGoogleCover?: boolean;
 }
 
 /**
@@ -23,7 +26,8 @@ export interface BookCoverProps {
  * missing or the image fails to load. Layout size is controlled by the parent
  * (typically `aspect-[2/3]`).
  *
- * Google Books sometimes returns a ~575×92 title strip at higher zoom levels
+ * Search/list covers are often soft (zoom=1). We prefer zoom=2 for clarity.
+ * Google sometimes returns a ~575×92 title strip at higher zoom levels
  * (HTTP 200). object-cover then crops that into illegible letter fragments or
  * a blank white panel. When that happens we retry zoom=1, then fall back.
  */
@@ -35,16 +39,27 @@ export function BookCover({
   className = '',
   sizes = '200px',
   priority = false,
+  sharpenGoogleCover = true,
 }: BookCoverProps) {
-  const [activeUrl, setActiveUrl] = useState<string | null>(
-    coverImageUrl ?? null,
+  const [activeUrl, setActiveUrl] = useState<string | null>(() =>
+    coverImageUrl
+      ? sharpenGoogleCover
+        ? googleBooksSharperCoverUrl(coverImageUrl)
+        : coverImageUrl
+      : null,
   );
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setActiveUrl(coverImageUrl ?? null);
+    setActiveUrl(
+      coverImageUrl
+        ? sharpenGoogleCover
+          ? googleBooksSharperCoverUrl(coverImageUrl)
+          : coverImageUrl
+        : null,
+    );
     setFailed(false);
-  }, [coverImageUrl]);
+  }, [coverImageUrl, sharpenGoogleCover]);
 
   const showImage = Boolean(activeUrl) && !failed;
 

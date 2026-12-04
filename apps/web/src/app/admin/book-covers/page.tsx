@@ -50,7 +50,7 @@ export default function AdminBookCoversPage() {
 
   if (role !== 'ADMIN') {
     return (
-      <main className="page-shell">
+      <main className="page-shell-wide">
         <SiteHeader greeting="Admin access required" />
         <div className="state-panel-error">
           You do not have permission to manage book covers. This page is

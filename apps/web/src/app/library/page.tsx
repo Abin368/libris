@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 
 import { LibraryEntryCard } from '@/components/library-entry-card';
 import { SiteHeader } from '@/components/site-header';
@@ -9,46 +9,85 @@ import {
   useLibraryCounts,
   useLibraryList,
 } from '@/hooks/use-library';
-import { api } from '@/lib/api-client';
+import { api, type ApiError } from '@/lib/api-client';
 import {
   READING_STATUS_LABELS,
+  type LibraryListResponse,
   type ReadingStatus,
 } from '@/lib/library';
+import type { StoredBook } from '@/lib/types';
 
-const PAGE_SIZE = 12;
+const CATEGORY_LIMIT = 100;
 
-type StatusFilter = 'ALL' | ReadingStatus;
-
-const FILTERS: { id: StatusFilter; label: string }[] = [
-  { id: 'ALL', label: 'All' },
-  { id: 'WANT_TO_READ', label: READING_STATUS_LABELS.WANT_TO_READ },
+const CATEGORIES: {
+  status: ReadingStatus;
+  emptyCopy: string;
+  countKey: 'currentlyReading' | 'wantToRead' | 'read';
+}[] = [
   {
-    id: 'CURRENTLY_READING',
-    label: READING_STATUS_LABELS.CURRENTLY_READING,
+    status: 'CURRENTLY_READING',
+    countKey: 'currentlyReading',
+    emptyCopy:
+      'Nothing on your nightstand yet. Move a saved book here when you start it.',
   },
-  { id: 'READ', label: READING_STATUS_LABELS.READ },
+  {
+    status: 'WANT_TO_READ',
+    countKey: 'wantToRead',
+    emptyCopy:
+      'Your wish list is empty. Save titles from discovery to read later.',
+  },
+  {
+    status: 'READ',
+    countKey: 'read',
+    emptyCopy: 'No finished books yet. Mark a title as read when you complete it.',
+  },
 ];
 
 export default function LibraryPage() {
-  const [filter, setFilter] = useState<StatusFilter>('ALL');
-  const [offset, setOffset] = useState(0);
-
-  const listParams = useMemo(
-    () => ({
-      status: filter === 'ALL' ? undefined : filter,
-      limit: PAGE_SIZE,
-      offset,
-    }),
-    [filter, offset],
-  );
-
   const countsQuery = useLibraryCounts();
-  const listQuery = useLibraryList(listParams);
 
-  const bookIds = useMemo(
-    () => [...new Set((listQuery.data?.items ?? []).map((item) => item.bookId))],
-    [listQuery.data?.items],
-  );
+  const currentlyReadingQuery = useLibraryList({
+    status: 'CURRENTLY_READING',
+    limit: CATEGORY_LIMIT,
+    offset: 0,
+  });
+  const wantToReadQuery = useLibraryList({
+    status: 'WANT_TO_READ',
+    limit: CATEGORY_LIMIT,
+    offset: 0,
+  });
+  const readQuery = useLibraryList({
+    status: 'READ',
+    limit: CATEGORY_LIMIT,
+    offset: 0,
+  });
+
+  const queriesByStatus: Record<
+    ReadingStatus,
+    UseQueryResult<LibraryListResponse, ApiError>
+  > = {
+    CURRENTLY_READING: currentlyReadingQuery,
+    WANT_TO_READ: wantToReadQuery,
+    READ: readQuery,
+  };
+
+  const currentlyReadingItems = currentlyReadingQuery.data?.items;
+  const wantToReadItems = wantToReadQuery.data?.items;
+  const readItems = readQuery.data?.items;
+
+  const bookIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const items of [
+      currentlyReadingItems,
+      wantToReadItems,
+      readItems,
+    ]) {
+      for (const item of items ?? []) {
+        ids.add(item.bookId);
+      }
+    }
+    return [...ids];
+  }, [currentlyReadingItems, wantToReadItems, readItems]);
 
   const bookQueries = useQueries({
     queries: bookIds.map((bookId) => ({
@@ -59,22 +98,26 @@ export default function LibraryPage() {
   });
 
   const booksById = useMemo(() => {
-    const map = new Map<string, (typeof bookQueries)[number]['data']>();
+    const map = new Map<string, StoredBook | undefined>();
     bookIds.forEach((bookId, index) => {
       map.set(bookId, bookQueries[index]?.data);
     });
     return map;
   }, [bookIds, bookQueries]);
 
-  const total = listQuery.data?.total ?? 0;
-  const canPrev = offset > 0;
-  const canNext = offset + PAGE_SIZE < total;
+  const bookLoadingById = useMemo(() => {
+    const map = new Map<string, boolean>();
+    bookIds.forEach((bookId, index) => {
+      map.set(bookId, bookQueries[index]?.isLoading ?? false);
+    });
+    return map;
+  }, [bookIds, bookQueries]);
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 sm:px-6">
+    <main className="page-shell-wide">
       <SiteHeader greeting="Your personal shelf" />
 
-      <section className="mt-10 space-y-6">
+      <section className="space-y-10">
         <div>
           <h1 className="font-display text-4xl text-ink">My Library</h1>
           <p className="mt-2 max-w-2xl text-sm text-ink/65">
@@ -83,130 +126,122 @@ export default function LibraryPage() {
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4">
-          <CountCard
-            label="Total"
-            value={countsQuery.data?.total}
-            loading={countsQuery.isLoading}
-          />
-          <CountCard
-            label="Want to read"
-            value={countsQuery.data?.wantToRead}
-            loading={countsQuery.isLoading}
-          />
-          <CountCard
-            label="Currently reading"
-            value={countsQuery.data?.currentlyReading}
-            loading={countsQuery.isLoading}
-          />
-          <CountCard
-            label="Read"
-            value={countsQuery.data?.read}
-            loading={countsQuery.isLoading}
-          />
-        </div>
+        <nav
+          aria-label="Library categories"
+          className="flex flex-wrap gap-2"
+        >
+          {CATEGORIES.map((category) => {
+            const count = countsQuery.data?.[category.countKey];
+            const headingCount = countsQuery.isLoading
+              ? null
+              : (count ??
+                queriesByStatus[category.status].data?.total ??
+                0);
 
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setFilter(item.id);
-                setOffset(0);
-              }}
-              className={
-                filter === item.id
-                  ? 'rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-canvas'
-                  : 'rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/75 hover:border-ink/30'
-              }
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+            return (
+              <a
+                key={category.status}
+                href={`#library-category-${category.status}`}
+                className="inline-flex items-center gap-2 rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/80 transition hover:border-accent/50 hover:text-accent"
+              >
+                <span>{READING_STATUS_LABELS[category.status]}</span>
+                <span className="font-medium text-ink/45">
+                  {headingCount === null ? '…' : headingCount}
+                </span>
+              </a>
+            );
+          })}
+        </nav>
 
-        {listQuery.isLoading ? (
-          <p className="text-sm text-ink/60">Loading your library…</p>
-        ) : null}
+        {CATEGORIES.map((category) => {
+          const listQuery = queriesByStatus[category.status];
+          const count = countsQuery.data?.[category.countKey];
+          const headingCount = countsQuery.isLoading
+            ? null
+            : (count ?? listQuery.data?.total ?? 0);
 
-        {listQuery.isError ? (
-          <div className="space-y-2 text-sm text-ink/70">
-            <p>Could not load your library.</p>
-            <button
-              type="button"
-              className="rounded-md border border-ink/15 px-3 py-1.5"
-              onClick={() => void listQuery.refetch()}
-            >
-              Retry
-            </button>
-          </div>
-        ) : null}
-
-        {listQuery.isSuccess && listQuery.data.items.length === 0 ? (
-          <p className="text-sm text-ink/60">
-            No books in this view yet. Save a title from discovery to add it
-            here.
-          </p>
-        ) : null}
-
-        <div>
-          {listQuery.data?.items.map((entry) => (
-            <LibraryEntryCard
-              key={entry.id}
-              entry={entry}
-              book={booksById.get(entry.bookId)}
-              bookLoading={
-                bookQueries[bookIds.indexOf(entry.bookId)]?.isLoading ?? false
-              }
+          return (
+            <LibraryCategorySection
+              key={category.status}
+              status={category.status}
+              headingCount={headingCount}
+              emptyCopy={category.emptyCopy}
+              listQuery={listQuery}
+              booksById={booksById}
+              bookLoadingById={bookLoadingById}
             />
-          ))}
-        </div>
-
-        {total > PAGE_SIZE ? (
-          <div className="flex items-center justify-between gap-3 pt-2">
-            <button
-              type="button"
-              disabled={!canPrev}
-              onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
-              className="rounded-md border border-ink/15 px-3 py-1.5 text-sm disabled:opacity-40"
-            >
-              Previous
-            </button>
-            <p className="text-xs text-ink/55">
-              Showing {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of{' '}
-              {total}
-            </p>
-            <button
-              type="button"
-              disabled={!canNext}
-              onClick={() => setOffset((value) => value + PAGE_SIZE)}
-              className="rounded-md border border-ink/15 px-3 py-1.5 text-sm disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        ) : null}
+          );
+        })}
       </section>
     </main>
   );
 }
 
-function CountCard({
-  label,
-  value,
-  loading,
+function LibraryCategorySection({
+  status,
+  headingCount,
+  emptyCopy,
+  listQuery,
+  booksById,
+  bookLoadingById,
 }: {
-  label: string;
-  value: number | undefined;
-  loading: boolean;
+  status: ReadingStatus;
+  headingCount: number | null;
+  emptyCopy: string;
+  listQuery: UseQueryResult<LibraryListResponse, ApiError>;
+  booksById: Map<string, StoredBook | undefined>;
+  bookLoadingById: Map<string, boolean>;
 }) {
+  const items = listQuery.data?.items ?? [];
+  const label = READING_STATUS_LABELS[status];
+
   return (
-    <div className="rounded-md border border-ink/10 px-3 py-3">
-      <p className="text-xs uppercase tracking-[0.16em] text-ink/45">{label}</p>
-      <p className="mt-1 font-display text-3xl text-ink">
-        {loading ? '—' : (value ?? 0)}
-      </p>
-    </div>
+    <section aria-labelledby={`library-category-${status}`} className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink/10 pb-3">
+        <h2
+          id={`library-category-${status}`}
+          className="scroll-mt-24 font-display text-2xl text-ink sm:text-3xl"
+        >
+          {label}
+        </h2>
+        <p className="text-sm text-ink/55">
+          {headingCount === null ? '…' : `${headingCount} book${headingCount === 1 ? '' : 's'}`}
+        </p>
+      </div>
+
+      {listQuery.isLoading ? (
+        <p className="text-sm text-ink/60">Loading your library…</p>
+      ) : null}
+
+      {listQuery.isError ? (
+        <div className="space-y-2 text-sm text-ink/70">
+          <p>Could not load your library.</p>
+          <button
+            type="button"
+            className="btn-ghost px-3 py-1.5 text-sm"
+            onClick={() => void listQuery.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      {listQuery.isSuccess && items.length === 0 ? (
+        <p className="text-sm text-ink/60">{emptyCopy}</p>
+      ) : null}
+
+      {items.length > 0 ? (
+        <div className="book-discovery-grid">
+          {items.map((entry) => (
+            <LibraryEntryCard
+              key={entry.id}
+              entry={entry}
+              book={booksById.get(entry.bookId)}
+              bookLoading={bookLoadingById.get(entry.bookId) ?? false}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
   );
 }

@@ -2,6 +2,17 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import {
+  Bell,
+  Library,
+  Menu,
+  Newspaper,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useState } from 'react';
 
 import { useUnreadNotificationCount } from '@/hooks/use-notifications';
@@ -10,14 +21,24 @@ import { useAuthStore } from '@/stores/auth-store';
 const NAV_ITEMS: Array<{
   href: string;
   label: string;
+  icon: LucideIcon;
   showUnreadBadge?: boolean;
 }> = [
-  { href: '/recommendations', label: 'For you' },
-  { href: '/feed', label: 'Feed' },
-  { href: '/notifications', label: 'Notifications', showUnreadBadge: true },
-  { href: '/library', label: 'My Library' },
-  { href: '/onboarding/genres', label: 'Interests' },
+  { href: '/recommendations', label: 'For You', icon: Sparkles },
+  { href: '/feed', label: 'Feed', icon: Newspaper },
+  {
+    href: '/notifications',
+    label: 'Notifications',
+    icon: Bell,
+    showUnreadBadge: true,
+  },
+  { href: '/library', label: 'My Library', icon: Library },
+  { href: '/onboarding/genres', label: 'Interests', icon: SlidersHorizontal },
 ];
+
+function isActivePath(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 export function SiteHeader({
   greeting,
@@ -54,54 +75,76 @@ export function SiteHeader({
 
       <button
         type="button"
-        className="btn-ghost lg:hidden"
+        className="btn-ghost inline-flex items-center gap-2 lg:hidden"
         aria-expanded={menuOpen}
         aria-controls="app-nav"
+        aria-label={menuOpen ? 'Close menu' : 'Open menu'}
         onClick={() => setMenuOpen((open) => !open)}
       >
-        {menuOpen ? 'Close' : 'Menu'}
+        {menuOpen ? (
+          <X className="h-5 w-5" aria-hidden="true" />
+        ) : (
+          <Menu className="h-5 w-5" aria-hidden="true" />
+        )}
+        <span>{menuOpen ? 'Close' : 'Menu'}</span>
       </button>
 
       <nav
         id="app-nav"
         className={`${
           menuOpen ? 'flex' : 'hidden'
-        } w-full flex-col items-stretch gap-2 lg:flex lg:w-auto lg:flex-row lg:items-center lg:gap-4`}
+        } w-full flex-col items-stretch gap-2 lg:flex lg:w-auto lg:flex-row lg:items-center lg:gap-1.5`}
         aria-label="App"
       >
-        {NAV_ITEMS.map((item) => {
-          const active =
-            pathname === item.href || pathname.startsWith(`${item.href}/`);
-          return (
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {NAV_ITEMS.map((item) => {
+            const active = isActivePath(pathname, item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`nav-icon-link ${active ? 'nav-icon-link-active' : ''}`}
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                data-tooltip={item.label}
+                onClick={() => setMenuOpen(false)}
+              >
+                <Icon className="h-5 w-5" aria-hidden="true" strokeWidth={1.75} />
+                {item.showUnreadBadge && unreadCount > 0 ? (
+                  <span
+                    aria-label={`${unreadCount} unread`}
+                    className="nav-icon-badge"
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+          {isAdmin ? (
             <Link
-              key={item.href}
-              href={item.href}
-              className={`nav-link ${active ? 'nav-link-active' : ''}`}
+              href="/admin/book-covers"
+              className={`nav-icon-link ${
+                pathname.startsWith('/admin/book-covers')
+                  ? 'nav-icon-link-active'
+                  : ''
+              }`}
+              aria-label="Cover Admin"
+              aria-current={
+                pathname.startsWith('/admin/book-covers') ? 'page' : undefined
+              }
+              data-tooltip="Cover Admin"
               onClick={() => setMenuOpen(false)}
             >
-              {item.label}
-              {item.showUnreadBadge && unreadCount > 0 ? (
-                <span
-                  aria-label={`${unreadCount} unread`}
-                  className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-md bg-accent px-1.5 py-0.5 text-xs font-semibold text-canvas"
-                >
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              ) : null}
+              <ShieldCheck
+                className="h-5 w-5"
+                aria-hidden="true"
+                strokeWidth={1.75}
+              />
             </Link>
-          );
-        })}
-        {isAdmin ? (
-          <Link
-            href="/admin/book-covers"
-            className={`nav-link ${
-              pathname.startsWith('/admin/book-covers') ? 'nav-link-active' : ''
-            }`}
-            onClick={() => setMenuOpen(false)}
-          >
-            Cover admin
-          </Link>
-        ) : null}
+          ) : null}
+        </div>
         <button
           type="button"
           className="btn-ghost mt-1 lg:mt-0"

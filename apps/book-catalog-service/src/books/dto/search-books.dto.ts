@@ -30,6 +30,11 @@ export const searchBooksQuerySchema = z.strictObject({
     .min(1)
     .max(SEARCH_LANGUAGE_MAX_LENGTH)
     .optional(),
+  /**
+   * Google Books volumes.list `orderBy`. `newest` uses provider publication
+   * ordering; `relevance` is the provider default. Omitted → provider default.
+   */
+  orderBy: z.enum(['relevance', 'newest']).optional(),
 });
 
 export type SearchBooksQuery = z.infer<typeof searchBooksQuerySchema>;

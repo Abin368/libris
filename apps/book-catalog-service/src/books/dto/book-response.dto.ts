@@ -17,6 +17,10 @@ export interface ProviderBookResponse {
   coverImageUrl: string | null;
   isbn10: string | null;
   isbn13: string | null;
+  /** Google Books community average when the provider supplies one. */
+  averageRating: number | null;
+  /** Google Books ratings count when the provider supplies one. */
+  ratingsCount: number | null;
 }
 
 /** A book row stored in Libris. */
@@ -83,6 +87,8 @@ export function toProviderBookResponse(
     coverImageUrl: book.coverImageUrl,
     isbn10: book.isbn10,
     isbn13: book.isbn13,
+    averageRating: book.averageRating ?? null,
+    ratingsCount: book.ratingsCount ?? null,
   };
 }
 

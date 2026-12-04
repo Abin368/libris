@@ -10,15 +10,15 @@ export function normalizeIsbn(value: string): string {
 }
 
 /**
- * Safe zoom for search/list thumbnails. Higher zooms (2+) often return a
- * ~575×92 title strip or blank placeholder (HTTP 200) for volumes without a
- * full front-cover preview; CSS object-cover then crops those into illegible
- * letter fragments. Keep zoom=1 and let callers prefer larger imageLinks when
- * Google actually supplies them.
+ * Preferred zoom when search/list only returns soft thumbnails (zoom 1 / 5).
+ * Google search payloads rarely include medium/large imageLinks, so listing
+ * cards would otherwise stay ~128px and look soft on retina. zoom=2 is typically
+ * ~300–400px — sharp enough for cards. The web BookCover still falls back to
+ * zoom=1 when a higher zoom returns a horizontal placeholder strip.
  */
-const SAFE_COVER_ZOOM = '1';
+const PREFERRED_LIST_COVER_ZOOM = '2';
 
-/** Soft list/search zooms Google commonly returns; normalize these to zoom=1. */
+/** Soft list/search zooms Google commonly returns; bump these to preferred. */
 const SMALL_COVER_ZOOMS = new Set(['1', '5']);
 
 /** Larger zooms from explicit imageLinks (small/medium/large); leave alone. */
@@ -84,10 +84,12 @@ function isGoogleBooksCoverImageUrl(parsed: URL): boolean {
 /**
  * Normalize soft Google Books cover URLs for UI use:
  * - force https-safe callers already ran preferHttpsCoverUrl
- * - map tiny zooms (1 / 5 / missing) to zoom=1 (do NOT raise to 2/3 — those
- *   frequently return horizontal placeholder strips)
+ * - map tiny zooms (1 / 5 / missing) to zoom=2 for listing clarity
  * - strip edge=curl (decorative curl that crops useful cover area)
  * - leave explicit larger imageLinks zooms (2–6, 0) and other hosts alone
+ *
+ * Higher zooms can return a ~575×92 title strip for some volumes; the web
+ * BookCover detects that and retries zoom=1.
  */
 export function upgradeGoogleBooksCoverZoom(url: string): string {
   try {
@@ -104,8 +106,8 @@ export function upgradeGoogleBooksCoverZoom(url: string): string {
 
     const zoom = parsed.searchParams.get('zoom');
     if (zoom === null || SMALL_COVER_ZOOMS.has(zoom)) {
-      if (zoom !== SAFE_COVER_ZOOM) {
-        parsed.searchParams.set('zoom', SAFE_COVER_ZOOM);
+      if (zoom !== PREFERRED_LIST_COVER_ZOOM) {
+        parsed.searchParams.set('zoom', PREFERRED_LIST_COVER_ZOOM);
         changed = true;
       }
       return changed ? parsed.toString() : url;
@@ -141,6 +143,25 @@ function optionalPageCount(value: unknown): number | null {
   }
   const pages = Math.trunc(value);
   return pages > 0 ? pages : null;
+}
+
+/** Google Books averageRating is typically 1–5; reject out-of-range values. */
+function sanitizeAverageRating(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  if (value < 0 || value > 5) {
+    return null;
+  }
+  return Math.round(value * 10) / 10;
+}
+
+function sanitizeRatingsCount(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  const count = Math.trunc(value);
+  return count > 0 ? count : null;
 }
 
 function pickIsbns(
@@ -243,6 +264,8 @@ export function mapGoogleVolume(
     coverImageUrl: pickCoverImageUrl(info.imageLinks),
     isbn10,
     isbn13,
+    averageRating: sanitizeAverageRating(info.averageRating),
+    ratingsCount: sanitizeRatingsCount(info.ratingsCount),
   };
 }
 

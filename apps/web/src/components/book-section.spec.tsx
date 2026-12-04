@@ -80,4 +80,38 @@ describe('BookSection', () => {
     const link = screen.getAllByRole('link', { name: 'View more' })[0];
     expect(link?.getAttribute('href')).toBe('/discover/mystery');
   });
+
+  it('links Latest Releases and Popular Books to their category routes', () => {
+    const { rerender } = render(
+      <BookSection
+        section={{
+          id: 'latest-releases',
+          title: 'Latest Releases',
+          status: 'ok',
+          books: section.books,
+        }}
+      />,
+    );
+    expect(
+      screen.getAllByRole('link', { name: 'View more' })[0]?.getAttribute(
+        'href',
+      ),
+    ).toBe('/discover/latest-releases');
+
+    rerender(
+      <BookSection
+        section={{
+          id: 'popular-books',
+          title: 'Popular Books',
+          status: 'ok',
+          books: section.books,
+        }}
+      />,
+    );
+    expect(
+      screen.getAllByRole('link', { name: 'View more' })[0]?.getAttribute(
+        'href',
+      ),
+    ).toBe('/discover/popular');
+  });
 });

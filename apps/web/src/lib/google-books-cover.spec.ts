@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   googleBooksSafeCoverUrl,
+  googleBooksSharperCoverUrl,
   isUsableCoverAspect,
 } from '@/lib/google-books-cover';
 
@@ -14,6 +15,42 @@ describe('isUsableCoverAspect', () => {
   it('rejects Google Books horizontal placeholder strips', () => {
     expect(isUsableCoverAspect(575, 92)).toBe(false);
     expect(isUsableCoverAspect(128, 0)).toBe(false);
+  });
+});
+
+describe('googleBooksSharperCoverUrl', () => {
+  it('upgrades soft zoom=1 covers to zoom=2 and strips edge', () => {
+    expect(
+      googleBooksSharperCoverUrl(
+        'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=1&edge=curl&source=gbs_api',
+      ),
+    ).toBe(
+      'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=2&source=gbs_api',
+    );
+  });
+
+  it('upgrades zoom=5 and missing zoom to zoom=2', () => {
+    expect(
+      googleBooksSharperCoverUrl(
+        'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=5&source=gbs_api',
+      ),
+    ).toContain('zoom=2');
+    expect(
+      googleBooksSharperCoverUrl(
+        'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&source=gbs_api',
+      ),
+    ).toContain('zoom=2');
+  });
+
+  it('leaves already-sharp zooms alone', () => {
+    const zoom3 =
+      'https://books.google.com/books/content?id=GZAoAQAAIAAJ&printsec=frontcover&img=1&zoom=3&source=gbs_api';
+    expect(googleBooksSharperCoverUrl(zoom3)).toBe(zoom3);
+  });
+
+  it('does not rewrite non-Google cover hosts', () => {
+    const other = 'https://cdn.example.com/cover.jpg?zoom=1';
+    expect(googleBooksSharperCoverUrl(other)).toBe(other);
   });
 });
 

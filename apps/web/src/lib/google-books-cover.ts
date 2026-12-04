@@ -1,6 +1,12 @@
 /** Portrait covers are taller than wide; Google placeholder strips are ~575×92. */
 const MIN_PORTRAIT_ASPECT = 1.2;
 
+/** Soft Google search/list zooms; bump these for sharper listing cards. */
+const SOFT_COVER_ZOOMS = new Set(['1', '5']);
+
+/** Listing-friendly zoom (~300–400px). BookCover falls back to 1 on strips. */
+const PREFERRED_LIST_COVER_ZOOM = '2';
+
 /**
  * True when the loaded bitmap looks like a usable book cover (portrait-ish),
  * not a horizontal Google Books title strip / blank band.
@@ -37,6 +43,36 @@ function isGoogleBooksCoverImageUrl(parsed: URL): boolean {
     parsed.searchParams.get('printsec') === 'frontcover' ||
     parsed.searchParams.get('img') === '1'
   );
+}
+
+/**
+ * Prefer a sharper Google cover for list/search thumbnails. Search responses
+ * usually only expose zoom=1 (~128px); bumping to zoom=2 keeps listing cards
+ * crisp on retina. Returns the original URL when already sharp or not Google.
+ */
+export function googleBooksSharperCoverUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!isGoogleBooksCoverImageUrl(parsed)) {
+      return url;
+    }
+    let changed = false;
+    if (parsed.searchParams.has('edge')) {
+      parsed.searchParams.delete('edge');
+      changed = true;
+    }
+    const zoom = parsed.searchParams.get('zoom');
+    if (zoom === null || SOFT_COVER_ZOOMS.has(zoom)) {
+      if (zoom !== PREFERRED_LIST_COVER_ZOOM) {
+        parsed.searchParams.set('zoom', PREFERRED_LIST_COVER_ZOOM);
+        changed = true;
+      }
+      return changed ? parsed.toString() : url;
+    }
+    return changed ? parsed.toString() : url;
+  } catch {
+    return url;
+  }
 }
 
 /**

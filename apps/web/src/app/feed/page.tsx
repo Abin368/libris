@@ -39,10 +39,10 @@ export default function FeedPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-4 py-8 sm:px-6">
+    <main className="page-shell-wide">
       <SiteHeader greeting="From readers you follow" />
 
-      <section className="mt-10 space-y-6">
+      <section className="w-full max-w-3xl space-y-6">
         <div>
           <h1 className="font-display text-4xl text-ink">Activity feed</h1>
           <p className="mt-2 max-w-2xl text-sm text-ink/65">
