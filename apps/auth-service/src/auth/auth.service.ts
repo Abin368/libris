@@ -17,16 +17,9 @@ import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import type { UserRole as AccessUserRole } from './user-role.js';
 
-/** Public representation of a newly registered user (never contains secrets). */
-export interface RegisteredUser {
-  id: string;
-  email: string;
-  createdAt: Date;
-}
-
 /**
- * Credentials produced by login and refresh. `refreshToken` is the raw opaque
- * value and must only ever be delivered through the HttpOnly cookie.
+ * Credentials produced by register, login and refresh. `refreshToken` is the
+ * raw opaque value and must only ever be delivered through the HttpOnly cookie.
  */
 export interface AuthSession {
   accessToken: string;
@@ -34,6 +27,11 @@ export interface AuthSession {
   expiresIn: number;
   refreshToken: string;
   refreshTokenExpiresAt: Date;
+  /** Caller identity already proven by this session (avoids a follow-up /me). */
+  user: {
+    id: string;
+    role: AccessUserRole;
+  };
 }
 
 const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists';
@@ -59,10 +57,11 @@ export class AuthService {
   ) {}
 
   /**
-   * Registers a user. `email` is expected to be already normalized by the
-   * request validation (trimmed + lower-cased).
+   * Registers a user and immediately issues a session so the client does not
+   * need a second Argon2 verify via login. `email` is expected to be already
+   * normalized by the request validation (trimmed + lower-cased).
    */
-  async register({ email, password }: RegisterDto): Promise<RegisteredUser> {
+  async register({ email, password }: RegisterDto): Promise<AuthSession> {
     const existing = await this.prisma.user.findUnique({
       where: { email },
       select: { id: true },
@@ -73,15 +72,14 @@ export class AuthService {
 
     const passwordHash = await this.passwords.hash(password);
 
+    let user: { id: string; role: AccessUserRole };
     try {
-      // `select` keeps passwordHash from ever leaving the persistence layer;
-      // the explicit mapping below guarantees the response shape regardless.
-      const user = await this.prisma.user.create({
-        // Role is never taken from the request; new accounts are always USER.
+      // `select` keeps passwordHash from ever leaving the persistence layer.
+      // Role is never taken from the request; new accounts are always USER.
+      user = await this.prisma.user.create({
         data: { email, passwordHash, role: UserRole.USER },
-        select: { id: true, email: true, createdAt: true },
+        select: { id: true, role: true },
       });
-      return { id: user.id, email: user.email, createdAt: user.createdAt };
     } catch (error) {
       // A concurrent request may have registered the same email between the
       // lookup above and this insert; the unique index is the source of truth.
@@ -95,6 +93,21 @@ export class AuthService {
       );
       throw new InternalServerErrorException('Registration failed');
     }
+
+    const refresh = this.refreshTokens.generate();
+    const familyId = this.refreshTokens.generateFamilyId();
+    const expiresAt = this.newRefreshExpiry();
+    await this.prisma.refreshSession.create({
+      data: {
+        userId: user.id,
+        familyId,
+        tokenHash: refresh.tokenHash,
+        expiresAt,
+      },
+      select: { id: true },
+    });
+
+    return this.buildSession(user.id, user.role, refresh.token, expiresAt);
   }
 
   /**
@@ -260,6 +273,7 @@ export class AuthService {
       expiresIn,
       refreshToken,
       refreshTokenExpiresAt,
+      user: { id: userId, role },
     };
   }
 }

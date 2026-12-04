@@ -15,8 +15,8 @@ type ReviewCardProps = {
 export function ReviewCard({ review, isOwn = false }: ReviewCardProps) {
   return (
     <article
-      className={`space-y-2 border-t border-ink/10 py-4 ${
-        isOwn ? 'bg-accent/10 px-3' : ''
+      className={`space-y-2 border-t border-border py-4 first:border-t-0 first:pt-0 ${
+        isOwn ? 'rounded-lg bg-accent/10 px-3 py-3 first:pt-3' : ''
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -27,14 +27,14 @@ export function ReviewCard({ review, isOwn = false }: ReviewCardProps) {
           </p>
         </div>
         <time
-          className="text-xs text-ink/50"
+          className="text-xs text-muted"
           dateTime={review.createdAt}
         >
           {formatReviewDate(review.createdAt)}
         </time>
       </div>
       {review.reviewText ? (
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink/80">
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-secondary">
           {review.reviewText}
         </p>
       ) : null}

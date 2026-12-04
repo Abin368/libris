@@ -10,10 +10,12 @@ describe('AuthController', () => {
     expiresIn: 900,
     refreshToken: 'raw-refresh-token',
     refreshTokenExpiresAt: new Date('2026-12-05T10:00:00.000Z'),
+    user: { id: 'user-1', role: 'USER' },
   };
   const reply = { setCookie: vi.fn(), clearCookie: vi.fn() };
 
   let authService: {
+    register: ReturnType<typeof vi.fn>;
     login: ReturnType<typeof vi.fn>;
     refresh: ReturnType<typeof vi.fn>;
     logout: ReturnType<typeof vi.fn>;
@@ -27,6 +29,7 @@ describe('AuthController', () => {
 
   beforeEach(() => {
     authService = {
+      register: vi.fn().mockResolvedValue(session),
       login: vi.fn().mockResolvedValue(session),
       refresh: vi.fn().mockResolvedValue(session),
       logout: vi.fn().mockResolvedValue(undefined),
@@ -36,6 +39,26 @@ describe('AuthController', () => {
       authService as unknown as AuthService,
       cookies as unknown as RefreshCookieService,
     );
+  });
+
+  it('register puts the refresh token in the cookie and returns user claims', async () => {
+    const body = await controller.register(
+      { email: 'user@example.com', password: 'pw' },
+      reply,
+    );
+
+    expect(cookies.set).toHaveBeenCalledWith(
+      reply,
+      'raw-refresh-token',
+      session.refreshTokenExpiresAt,
+    );
+    expect(body).toEqual({
+      accessToken: 'access.jwt.token',
+      tokenType: 'Bearer',
+      expiresIn: 900,
+      user: { id: 'user-1', role: 'USER' },
+    });
+    expect(JSON.stringify(body)).not.toContain('raw-refresh-token');
   });
 
   it('login puts the refresh token in the cookie and never in the body', async () => {
@@ -53,6 +76,7 @@ describe('AuthController', () => {
       accessToken: 'access.jwt.token',
       tokenType: 'Bearer',
       expiresIn: 900,
+      user: { id: 'user-1', role: 'USER' },
     });
     expect(JSON.stringify(body)).not.toContain('raw-refresh-token');
   });

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 
 import { BookDetailView } from '@/components/book-detail-view';
+import { SiteHeader } from '@/components/site-header';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -23,18 +24,20 @@ export default function StoredBookDetailPage() {
   });
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-6xl px-4 py-8 sm:px-6">
+    <main className="page-shell-wide">
+      <SiteHeader greeting="Book details" />
+
       {!looksLikeUuid ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <div className="state-panel-warning">
           This route expects a Libris book UUID. Provider volumes live under{' '}
           <code>/books/provider/google-books/[volumeId]</code>.
         </div>
       ) : null}
       {looksLikeUuid && query.isLoading ? (
-        <p className="text-sm text-ink/60">Loading book details…</p>
+        <p className="state-muted">Loading book details…</p>
       ) : null}
       {looksLikeUuid && query.isError ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+        <div className="state-panel-error">
           <p>
             {query.error instanceof ApiError
               ? query.error.message

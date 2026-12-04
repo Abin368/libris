@@ -5,6 +5,7 @@ import {
   toEnvValue,
 } from '../../test/support/jwt-test-keys.js';
 import {
+  DEFAULT_DISCOVERY_CACHE_TTL_SECONDS,
   DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS,
   DEFAULT_JWT_AUDIENCE,
   DEFAULT_JWT_ISSUER,
@@ -247,23 +248,38 @@ describe('envValidationSchema (Google Books settings)', () => {
     expect(value.GOOGLE_BOOKS_API_KEY).toBe('');
     expect(value.GOOGLE_BOOKS_TIMEOUT_MS).toBe(DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS);
     expect(DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS).toBe(5000);
+    expect(value.DISCOVERY_CACHE_TTL_SECONDS).toBe(
+      DEFAULT_DISCOVERY_CACHE_TTL_SECONDS,
+    );
+    expect(DEFAULT_DISCOVERY_CACHE_TTL_SECONDS).toBe(300);
   });
 
   it('accepts an optional API key and a configured timeout', () => {
     const { error, value } = validate({
       GOOGLE_BOOKS_API_KEY: ' key-value ',
       GOOGLE_BOOKS_TIMEOUT_MS: '1500',
+      DISCOVERY_CACHE_TTL_SECONDS: '120',
     });
 
     expect(error).toBeUndefined();
     expect(value.GOOGLE_BOOKS_API_KEY).toBe('key-value');
     expect(value.GOOGLE_BOOKS_TIMEOUT_MS).toBe(1500);
+    expect(value.DISCOVERY_CACHE_TTL_SECONDS).toBe(120);
   });
 
   it.each([99, 60_001, 1.5, 'abc'])(
     'rejects GOOGLE_BOOKS_TIMEOUT_MS=%s',
     (timeout) => {
       expect(validate({ GOOGLE_BOOKS_TIMEOUT_MS: timeout }).error).toBeDefined();
+    },
+  );
+
+  it.each([-1, 86_401, 1.5, 'abc'])(
+    'rejects DISCOVERY_CACHE_TTL_SECONDS=%s',
+    (ttl) => {
+      expect(
+        validate({ DISCOVERY_CACHE_TTL_SECONDS: ttl }).error,
+      ).toBeDefined();
     },
   );
 });

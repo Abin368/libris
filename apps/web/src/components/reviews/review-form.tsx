@@ -35,6 +35,9 @@ export function ReviewForm({
     setReviewText(existing?.reviewText ?? '');
   }, [existing?.id, existing?.rating, existing?.reviewText]);
 
+  const isEditing = Boolean(existing);
+  const remaining = MAX_REVIEW_TEXT_LENGTH - reviewText.trim().length;
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
@@ -48,7 +51,11 @@ export function ReviewForm({
 
     try {
       await onSubmit(validated);
-      setSuccess(existing ? 'Your contribution was updated' : 'Thanks for rating this book');
+      setSuccess(
+        existing
+          ? 'Your contribution was updated'
+          : 'Thanks for rating this book',
+      );
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -59,10 +66,31 @@ export function ReviewForm({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
-      <div className="space-y-1">
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      className="space-y-5 rounded-2xl border border-border bg-elevated/80 p-5 sm:p-6"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-display text-xl text-ink">
+            {isEditing ? 'Edit your review' : 'Write a review'}
+          </p>
+          <p className="mt-1 text-sm text-secondary">
+            {isEditing
+              ? 'Update your rating or notes anytime — changes save to this book.'
+              : 'Rate the book, and add a short note if you like.'}
+          </p>
+        </div>
+        {isEditing ? (
+          <span className="rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">
+            Editing
+          </span>
+        ) : null}
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-border bg-surface/60 px-4 py-3">
         <p className="text-sm font-medium text-ink">
-          {existing ? 'Your rating' : 'Rate this book'}
+          {isEditing ? 'Your rating' : 'Rate this book'}
         </p>
         <StarRating
           value={rating}
@@ -72,27 +100,30 @@ export function ReviewForm({
         />
       </div>
 
-      <label className="block space-y-1 text-sm text-ink/80">
+      <label className="block space-y-2 text-sm text-secondary">
         <span className="font-medium text-ink">Written review (optional)</span>
         <textarea
           value={reviewText}
           onChange={(event) => setReviewText(event.target.value)}
           maxLength={MAX_REVIEW_TEXT_LENGTH}
-          rows={4}
+          rows={6}
           disabled={pending}
           placeholder="Share what stood out — or leave blank for a rating only."
-          className="w-full rounded-md border border-ink/15 bg-elevated px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+          className="input-field min-h-[9rem] resize-y leading-relaxed"
         />
-        <span className="block text-xs text-ink/50">
-          {reviewText.trim().length}/{MAX_REVIEW_TEXT_LENGTH}
+        <span className="flex justify-between gap-3 text-xs text-muted">
+          <span>
+            {reviewText.trim().length}/{MAX_REVIEW_TEXT_LENGTH}
+          </span>
+          <span>{remaining} characters left</span>
         </span>
       </label>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
         <button
           type="submit"
           disabled={pending || rating < 1}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:bg-accent-hover disabled:opacity-60"
+          className="btn-primary"
         >
           {pending
             ? 'Saving…'
@@ -115,15 +146,15 @@ export function ReviewForm({
                 );
               });
             }}
-            className="rounded-md border border-ink/15 px-4 py-2 text-sm text-ink/70 disabled:opacity-60"
+            className="btn-ghost"
           >
             Delete
           </button>
         ) : null}
       </div>
 
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      {success ? <p className="text-sm text-teal-deep">{success}</p> : null}
+      {error ? <p className="text-sm text-red-300">{error}</p> : null}
+      {success ? <p className="text-sm text-accent">{success}</p> : null}
     </form>
   );
 }

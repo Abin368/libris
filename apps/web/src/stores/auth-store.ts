@@ -58,10 +58,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
         const body = (await refreshed.json()) as {
           accessToken: string;
+          user: { id: string; role: UserRole };
         };
-        set({ accessToken: body.accessToken });
-        const me = await api.me();
-        set({ userId: me.id, role: me.role, bootstrapped: true });
+        set({
+          accessToken: body.accessToken,
+          userId: body.user.id,
+          role: body.user.role,
+          bootstrapped: true,
+        });
       } catch {
         set({
           accessToken: null,
@@ -75,14 +79,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async login(email, password) {
-      await api.login(email, password);
-      const me = await api.me();
-      set({ userId: me.id, role: me.role });
+      const session = await api.login(email, password);
+      set({ userId: session.user.id, role: session.user.role });
     },
 
     async register(email, password) {
-      await api.register(email, password);
-      await get().login(email, password);
+      const session = await api.register(email, password);
+      set({ userId: session.user.id, role: session.user.role });
     },
 
     async logout() {

@@ -169,8 +169,8 @@ function recommendationQueryString(
 }
 
 export const api = {
-  register(email: string, password: string) {
-    return apiFetch<{ id: string; email: string }>(
+  async register(email: string, password: string) {
+    const body = await apiFetch<AccessTokenResponse>(
       '/api/auth/register',
       {
         method: 'POST',
@@ -178,6 +178,8 @@ export const api = {
       },
       { auth: false },
     );
+    setAccessToken(body.accessToken);
+    return body;
   },
 
   async login(email: string, password: string) {

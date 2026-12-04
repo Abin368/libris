@@ -71,7 +71,7 @@ Notes: emails must be stored trimmed and lower-cased (a database CHECK constrain
 
 ### `POST /auth/register`
 
-Registers a new user. Registration does not sign the user in; call `POST /auth/login` afterwards.
+Registers a new user and issues a session immediately (same shape as login). No follow-up login or `/auth/me` call is required.
 
 Request body (JSON):
 
@@ -92,7 +92,7 @@ Responses:
 
 | Status | When                                                          |
 | ------ | ------------------------------------------------------------- |
-| `201`  | User created.                                                 |
+| `201`  | User created and signed in. Refresh token is set as an HttpOnly cookie. |
 | `400`  | Validation failed (message list never echoes submitted values). |
 | `409`  | An account with this (normalized) email already exists.       |
 | `500`  | Unexpected failure; generic body, no internals.               |
@@ -101,9 +101,10 @@ Responses:
 
 ```json
 {
-  "id": "0192f5a0-7c4e-7b1a-9d3e-2f6a8c1b4e50",
-  "email": "user@example.com",
-  "createdAt": "2026-11-28T10:53:17.330Z"
+  "accessToken": "<jwt>",
+  "tokenType": "Bearer",
+  "expiresIn": 900,
+  "user": { "id": "0192f5a0-7c4e-7b1a-9d3e-2f6a8c1b4e50", "role": "USER" }
 }
 ```
 
@@ -200,10 +201,15 @@ Body (same email normalization as registration; the password is used exactly as 
 | `401`  | Unknown email or wrong password: one generic body, so the response never reveals which was wrong.     |
 
 ```json
-{ "accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 900 }
+{
+  "accessToken": "<jwt>",
+  "tokenType": "Bearer",
+  "expiresIn": 900,
+  "user": { "id": "0192f5a0-7c4e-7b1a-9d3e-2f6a8c1b4e50", "role": "USER" }
+}
 ```
 
-An unknown email still performs an Argon2 verification (against a dummy hash) so response time does not reveal registered emails.
+An unknown email still performs an Argon2 verification (against a dummy hash) so response time does not reveal registered emails. The `user` field matches `GET /auth/me` so clients can skip that round-trip after login or refresh.
 
 ### `POST /auth/refresh`
 

@@ -50,6 +50,8 @@ import type {
   SetCoverOverrideDto,
 } from './dto/cover-report.dto.js';
 import type { SearchBooksQuery } from './dto/search-books.dto.js';
+import { TtlCache } from './discovery-cache.js';
+import { DiscoveryCacheSettings } from './discovery-cache.settings.js';
 
 const BOOK_SELECT = {
   id: true,
@@ -107,12 +109,17 @@ const isUniqueConstraintViolation = (error: unknown): boolean =>
 @Injectable()
 export class BooksService {
   private readonly logger = new Logger(BooksService.name);
+  private readonly discoveryCache: TtlCache<BookDiscoveryResponse>;
 
   constructor(
     @Inject(GoogleBooksService)
     private readonly googleBooks: GoogleBooksService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
-  ) {}
+    @Inject(DiscoveryCacheSettings)
+    discoveryCacheSettings: DiscoveryCacheSettings,
+  ) {
+    this.discoveryCache = new TtlCache(discoveryCacheSettings.ttlMs);
+  }
 
   /**
    * Searches Google Books and returns normalized results. Never persists.
@@ -140,17 +147,34 @@ export class BooksService {
   /**
    * Returns curated discovery sections. Never persists. Individual section
    * failures become `status: 'unavailable'` without failing the whole response.
+   * Successful responses are cached in-process to avoid repeated Google Books
+   * fan-out on the homepage hot path.
    */
   async discovery(
     query: DiscoveryBooksQuery,
   ): Promise<BookDiscoveryResponse> {
     const sections = resolveDiscoverySections(query.genres);
+    const cacheKey =
+      sections.length === 0
+        ? 'empty'
+        : sections.map((section) => section.id).join(',');
+    const cached = this.discoveryCache.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     const resolved = await mapWithConcurrency(
       sections,
       DISCOVERY_FETCH_CONCURRENCY,
       (section) => this.loadDiscoverySection(section),
     );
-    return { sections: resolved };
+    const response = { sections: resolved };
+    // Only cache when at least one section succeeded — avoid locking in a
+    // fully unavailable page after a transient Google outage.
+    if (resolved.some((section) => section.status === 'ok')) {
+      this.discoveryCache.set(cacheKey, response);
+    }
+    return response;
   }
 
   /**

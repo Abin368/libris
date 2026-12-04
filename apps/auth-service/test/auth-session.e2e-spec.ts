@@ -179,6 +179,7 @@ describe('Login, refresh and logout (e2e)', () => {
         accessToken: expect.any(String),
         tokenType: 'Bearer',
         expiresIn: accessTtl,
+        user: { id: user.id, role: 'USER' },
       });
       expect(accessTtl).toBeGreaterThan(0);
       expect(response.headers['cache-control']).toBe('no-store');
@@ -190,7 +191,7 @@ describe('Login, refresh and logout (e2e)', () => {
       expect(accessToken.split('.')).toHaveLength(3);
     });
 
-    it('issues a correctly signed ES256 token containing only sub, jti, iss, aud, iat and exp', async () => {
+    it('issues a correctly signed ES256 token containing sub, role, jti, iss, aud, iat and exp', async () => {
       const user = await createUser('claims');
 
       const { accessToken } = await loginAs(user.email);
@@ -202,9 +203,11 @@ describe('Login, refresh and logout (e2e)', () => {
         'iat',
         'iss',
         'jti',
+        'role',
         'sub',
       ]);
       expect(claims.sub).toBe(user.id);
+      expect(claims.role).toBe('USER');
       expect(claims.iss).toBe(jwtIssuer);
       expect(claims.aud).toBe(jwtAudience);
       expect(claims.jti).toMatch(/^[0-9a-f-]{36}$/);
@@ -359,6 +362,7 @@ describe('Login, refresh and logout (e2e)', () => {
         accessToken: expect.any(String),
         tokenType: 'Bearer',
         expiresIn: accessTtl,
+        user: { id: user.id, role: 'USER' },
       });
       const newSetCookie = refreshCookieHeader(response);
       const newRefreshToken = cookieValue(newSetCookie);

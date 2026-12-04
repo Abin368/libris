@@ -45,17 +45,19 @@ export interface BookImportResponse {
   book: StoredBook;
 }
 
-export interface AccessTokenResponse {
-  accessToken: string;
-  tokenType: 'Bearer';
-  expiresIn: number;
-}
-
 export type UserRole = 'USER' | 'ADMIN';
 
 export interface AuthMeResponse {
   id: string;
   role: UserRole;
+}
+
+export interface AccessTokenResponse {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  /** Same shape as /auth/me — present so login/refresh skip an extra hop. */
+  user: AuthMeResponse;
 }
 
 export interface ProfileResponse {

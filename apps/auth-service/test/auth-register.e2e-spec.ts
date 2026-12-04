@@ -47,21 +47,25 @@ describe('POST /auth/register (e2e)', () => {
     await app.close();
   });
 
-  it('registers a user and returns 201 without secrets', async () => {
+  it('registers a user, returns a session, and never leaks secrets', async () => {
     const email = newEmail('success');
 
     const response = await register({ email, password: PASSWORD });
 
     expect(response.status).toBe(201);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(Object.keys(response.body).sort()).toEqual([
-      'createdAt',
-      'email',
-      'id',
+      'accessToken',
+      'expiresIn',
+      'tokenType',
+      'user',
     ]);
-    expect(response.body.email).toBe(email);
-    expect(response.body.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(new Date(response.body.createdAt).toISOString()).toBe(
-      response.body.createdAt,
+    expect(response.body.tokenType).toBe('Bearer');
+    expect(response.body.accessToken.split('.')).toHaveLength(3);
+    expect(response.body.user.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.body.user.role).toBe('USER');
+    expect(response.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/refresh_token=/)]),
     );
     expect(response.text).not.toContain('passwordHash');
     expect(response.text).not.toContain('argon2');
@@ -77,11 +81,11 @@ describe('POST /auth/register (e2e)', () => {
     });
 
     expect(response.status).toBe(201);
-    expect(response.body.email).toBe(email);
+    expect(response.body.user.id).toMatch(/^[0-9a-f-]{36}$/);
 
     const stored = await prisma.user.findUnique({ where: { email } });
     expect(stored).not.toBeNull();
-    expect(stored?.id).toBe(response.body.id);
+    expect(stored?.id).toBe(response.body.user.id);
     expect(stored?.passwordHash).toMatch(/^\$argon2id\$/);
     expect(stored?.passwordHash).not.toContain(PASSWORD);
     await expect(verify(stored!.passwordHash, PASSWORD)).resolves.toBe(true);

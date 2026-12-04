@@ -15,11 +15,7 @@ import {
 import type { AuthenticatedUser } from './authenticated-user.js';
 import { CurrentUser } from './current-user.decorator.js';
 import { Public } from './public.decorator.js';
-import {
-  AuthService,
-  type AuthSession,
-  type RegisteredUser,
-} from './auth.service.js';
+import { AuthService, type AuthSession } from './auth.service.js';
 import { type LoginDto, loginSchema } from './dto/login.dto.js';
 import { type RegisterDto, registerSchema } from './dto/register.dto.js';
 import {
@@ -27,13 +23,21 @@ import {
   type CookieRequest,
   RefreshCookieService,
 } from './refresh-cookie.service.js';
+import type { UserRole } from './user-role.js';
 
-/** Body of login and refresh. The refresh token is only ever in the cookie. */
+/**
+ * Body of register, login and refresh. The refresh token is only ever in the
+ * cookie. `user` mirrors `/auth/me` so clients skip an extra round-trip.
+ */
 export interface AccessTokenResponse {
   accessToken: string;
   tokenType: 'Bearer';
   /** Access token lifetime in seconds. */
   expiresIn: number;
+  user: {
+    id: string;
+    role: UserRole;
+  };
 }
 
 @Controller('auth')
@@ -47,10 +51,13 @@ export class AuthController {
   @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
-  register(
+  @Header('Cache-Control', 'no-store')
+  async register(
     @Body({ schema: registerSchema }) dto: RegisterDto,
-  ): Promise<RegisteredUser> {
-    return this.authService.register(dto);
+    @Res({ passthrough: true }) reply: CookieReply,
+  ): Promise<AccessTokenResponse> {
+    const session = await this.authService.register(dto);
+    return this.respondWith(session, reply);
   }
 
   @Public()
@@ -122,6 +129,7 @@ export class AuthController {
       accessToken: session.accessToken,
       tokenType: 'Bearer',
       expiresIn: session.expiresIn,
+      user: session.user,
     };
   }
 }

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
 import { BookCard } from '@/components/book-card';
+import { PageBackButton } from '@/components/page-back-button';
 import { SiteHeader } from '@/components/site-header';
 import { useInfiniteBookSearch } from '@/hooks/use-infinite-book-search';
 import { ApiError } from '@/lib/api-client';
@@ -69,13 +70,19 @@ export default function DiscoverCategoryPage() {
       <section className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-sm text-secondary">
-              <Link href="/" className="nav-link">
-                Discover
-              </Link>
-              <span aria-hidden="true"> / </span>
-              <span className="text-ink">{category.title}</span>
-            </p>
+            <div className="mb-3 flex items-center gap-3">
+              <PageBackButton
+                fallbackHref="/"
+                label="Go back to previous page"
+              />
+              <p className="text-sm text-secondary">
+                <Link href="/" className="nav-link">
+                  Discover
+                </Link>
+                <span aria-hidden="true"> / </span>
+                <span className="text-ink">{category.title}</span>
+              </p>
+            </div>
             <h1 className="mt-2 font-display text-4xl text-ink">
               {category.title}
             </h1>

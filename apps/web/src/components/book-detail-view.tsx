@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { BookCover } from '@/components/book-cover';
+import { PageBackButton } from '@/components/page-back-button';
 import { RecommendationItemCard } from '@/components/recommendation-item-card';
 import { ReportCoverIssueDialog } from '@/components/report-cover-issue-dialog';
 import { BookReviewsSection } from '@/components/reviews/book-reviews-section';
@@ -21,6 +22,7 @@ import {
   READING_STATUS_LABELS,
   type ReadingStatus,
 } from '@/lib/library';
+import { htmlDescriptionToParagraphs } from '@/lib/plain-text';
 import type { ProviderBook, StoredBook } from '@/lib/types';
 
 type DetailBook = ProviderBook | StoredBook;
@@ -56,6 +58,10 @@ export function BookDetailView({ book }: { book: DetailBook }) {
   const authors =
     book.authors.length > 0 ? book.authors.join(', ') : 'Unknown author';
   const isbn = book.isbn13 ?? book.isbn10;
+  const descriptionParagraphs = useMemo(
+    () => htmlDescriptionToParagraphs(book.description),
+    [book.description],
+  );
   const libraryEntry = libraryQuery.data;
   const inLibrary = Boolean(libraryEntry);
   const busy =
@@ -63,6 +69,12 @@ export function BookDetailView({ book }: { book: DetailBook }) {
     addStored.isPending ||
     updateStatus.isPending ||
     removeEntry.isPending;
+
+  const sourceLabel = stored
+    ? inLibrary
+      ? 'In your library'
+      : 'In Libris catalog'
+    : 'Google Books result';
 
   async function handleSaveProvider() {
     setMessage(null);
@@ -106,210 +118,216 @@ export function BookDetailView({ book }: { book: DetailBook }) {
   }
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-8 md:grid-cols-[220px_1fr]">
-      <div className="relative mx-auto aspect-[2/3] w-48 overflow-hidden rounded-md bg-elevated shadow ring-1 ring-border md:mx-0 md:w-full">
-        <BookCover
-          title={book.title}
-          authors={book.authors}
-          coverImageUrl={book.coverImageUrl}
-          categories={book.categories}
-          sizes="220px"
-          priority
-        />
+    <div className="w-full space-y-10">
+      <div className="flex items-center gap-3">
+        <PageBackButton fallbackHref="/" label="Go back to previous page" />
+        <p className="text-sm text-secondary">
+          <Link href="/" className="nav-link">
+            Discover
+          </Link>
+          <span aria-hidden="true"> / </span>
+          <span className="text-ink">Book</span>
+        </p>
       </div>
 
-      <div className="space-y-5">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-teal">
-            {stored
-              ? inLibrary
-                ? 'In your library'
-                : 'In Libris catalog'
-              : 'Google Books result'}
-          </p>
-          <h1 className="mt-2 font-display text-4xl text-ink">{book.title}</h1>
-          <p className="mt-2 text-ink/70">{authors}</p>
+      <section className="grid w-full items-start gap-8 md:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] md:gap-10 lg:grid-cols-[minmax(14rem,18rem)_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
+        <div className="relative aspect-[2/3] w-full max-w-[15rem] overflow-hidden rounded-xl bg-elevated shadow-lg ring-1 ring-border md:max-w-none">
+          <BookCover
+            title={book.title}
+            authors={book.authors}
+            coverImageUrl={book.coverImageUrl}
+            categories={book.categories}
+            sizes="(max-width: 768px) 240px, 320px"
+            priority
+          />
         </div>
 
-        <dl className="grid gap-2 text-sm text-ink/75 sm:grid-cols-2">
-          {book.publisher ? (
-            <div>
-              <dt className="font-medium text-ink">Publisher</dt>
-              <dd>{book.publisher}</dd>
-            </div>
-          ) : null}
-          {book.publishedDate ? (
-            <div>
-              <dt className="font-medium text-ink">Published</dt>
-              <dd>{book.publishedDate}</dd>
-            </div>
-          ) : null}
-          {book.pageCount ? (
-            <div>
-              <dt className="font-medium text-ink">Pages</dt>
-              <dd>{book.pageCount}</dd>
-            </div>
-          ) : null}
-          {isbn ? (
-            <div>
-              <dt className="font-medium text-ink">ISBN</dt>
-              <dd>{isbn}</dd>
-            </div>
-          ) : null}
-          {book.categories.length > 0 ? (
-            <div className="sm:col-span-2">
-              <dt className="font-medium text-ink">Categories</dt>
-              <dd>{book.categories.join(' · ')}</dd>
-            </div>
-          ) : null}
-          {stored ? (
-            <div className="sm:col-span-2">
-              <dt className="font-medium text-ink">Libris ID</dt>
-              <dd className="font-mono text-xs">{book.id}</dd>
-            </div>
-          ) : (
-            <div className="sm:col-span-2">
-              <dt className="font-medium text-ink">Provider volume ID</dt>
-              <dd className="font-mono text-xs">{book.providerVolumeId}</dd>
-            </div>
-          )}
-        </dl>
-
-        {book.description ? (
-          <div className="prose prose-sm max-w-none text-ink/80">
-            <h2 className="font-display text-xl text-ink">About</h2>
-            <p className="whitespace-pre-wrap leading-relaxed">
-              {book.description}
+        <div className="min-w-0 space-y-7">
+          <div className="space-y-3">
+            <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
+              {sourceLabel}
             </p>
+            <h1 className="font-display text-4xl leading-tight text-ink sm:text-5xl">
+              {book.title}
+            </h1>
+            <p className="text-lg text-secondary">{authors}</p>
           </div>
-        ) : null}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            href="/"
-            className="rounded-md border border-ink/15 px-4 py-2 text-sm text-ink/80"
-          >
-            Back to home
-          </Link>
-          <Link
-            href="/library"
-            className="rounded-md border border-ink/15 px-4 py-2 text-sm text-ink/80"
-          >
-            My Library
-          </Link>
+          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {book.publisher ? (
+              <div className="rounded-xl border border-border bg-surface/70 px-4 py-3">
+                <dt className="text-xs uppercase tracking-wide text-muted">
+                  Publisher
+                </dt>
+                <dd className="mt-1 text-sm text-ink">{book.publisher}</dd>
+              </div>
+            ) : null}
+            {book.publishedDate ? (
+              <div className="rounded-xl border border-border bg-surface/70 px-4 py-3">
+                <dt className="text-xs uppercase tracking-wide text-muted">
+                  Published
+                </dt>
+                <dd className="mt-1 text-sm text-ink">{book.publishedDate}</dd>
+              </div>
+            ) : null}
+            {book.pageCount ? (
+              <div className="rounded-xl border border-border bg-surface/70 px-4 py-3">
+                <dt className="text-xs uppercase tracking-wide text-muted">
+                  Pages
+                </dt>
+                <dd className="mt-1 text-sm text-ink">{book.pageCount}</dd>
+              </div>
+            ) : null}
+            {isbn ? (
+              <div className="rounded-xl border border-border bg-surface/70 px-4 py-3">
+                <dt className="text-xs uppercase tracking-wide text-muted">
+                  ISBN
+                </dt>
+                <dd className="mt-1 font-mono text-sm text-ink">{isbn}</dd>
+              </div>
+            ) : null}
+            {book.categories.length > 0 ? (
+              <div className="rounded-xl border border-border bg-surface/70 px-4 py-3 sm:col-span-2 xl:col-span-4">
+                <dt className="text-xs uppercase tracking-wide text-muted">
+                  Categories
+                </dt>
+                <dd className="mt-2 flex flex-wrap gap-2">
+                  {book.categories.map((category) => (
+                    <span
+                      key={category}
+                      className="rounded-md border border-border bg-elevated px-2.5 py-1 text-xs text-secondary"
+                    >
+                      {category}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
 
-          {!stored ? (
-            <button
-              type="button"
-              onClick={() => void handleSaveProvider()}
-              disabled={busy}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:bg-accent-hover disabled:opacity-60"
-            >
-              {busy ? 'Saving…' : 'Save to Libris'}
-            </button>
+          {descriptionParagraphs.length > 0 ? (
+            <section className="space-y-3 border-t border-border pt-6">
+              <h2 className="font-display text-2xl text-ink">About</h2>
+              <div className="columns-1 gap-8 text-base leading-relaxed text-secondary xl:columns-2">
+                {descriptionParagraphs.map((paragraph, index) => (
+                  <p key={index} className="mb-4 break-inside-avoid">
+                    {paragraph}
+                  </p>
+                ))}
+              </div>
+            </section>
           ) : null}
 
-          {stored && !inLibrary ? (
-            <button
-              type="button"
-              onClick={() => void handleAddStored()}
-              disabled={busy || libraryQuery.isLoading}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:bg-accent-hover disabled:opacity-60"
-            >
-              {busy ? 'Adding…' : 'Add to My Library'}
-            </button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-6">
+            <Link href="/library" className="btn-ghost">
+              My Library
+            </Link>
 
-          {libraryEntry ? (
-            <>
-              <label className="text-sm text-ink/75">
-                Status
-                <select
-                  className="ml-2 rounded-md border border-ink/15 bg-elevated px-2 py-1.5"
-                  value={libraryEntry.status}
+            {!stored ? (
+              <button
+                type="button"
+                onClick={() => void handleSaveProvider()}
+                disabled={busy}
+                className="btn-primary"
+              >
+                {busy ? 'Saving…' : 'Save to Libris'}
+              </button>
+            ) : null}
+
+            {stored && !inLibrary ? (
+              <button
+                type="button"
+                onClick={() => void handleAddStored()}
+                disabled={busy || libraryQuery.isLoading}
+                className="btn-primary"
+              >
+                {busy ? 'Adding…' : 'Add to My Library'}
+              </button>
+            ) : null}
+
+            {libraryEntry ? (
+              <>
+                <label className="flex items-center gap-2 text-sm text-secondary">
+                  <span>Status</span>
+                  <select
+                    className="rounded-lg border border-border bg-elevated px-3 py-2 text-ink outline-none transition focus:border-accent"
+                    value={libraryEntry.status}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setMessage(null);
+                      void updateStatus
+                        .mutateAsync({
+                          id: libraryEntry.id,
+                          status: event.target.value as ReadingStatus,
+                        })
+                        .then(() => setMessage('Status updated'))
+                        .catch((error: unknown) =>
+                          setMessage(
+                            error instanceof ApiError
+                              ? error.message
+                              : 'Could not update status',
+                          ),
+                        );
+                    }}
+                  >
+                    {STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>
+                        {READING_STATUS_LABELS[status]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
                   disabled={busy}
-                  onChange={(event) => {
+                  onClick={() => {
                     setMessage(null);
-                    void updateStatus
-                      .mutateAsync({
-                        id: libraryEntry.id,
-                        status: event.target.value as ReadingStatus,
-                      })
-                      .then(() => setMessage('Status updated'))
+                    void removeEntry
+                      .mutateAsync(libraryEntry.id)
+                      .then(() => setMessage('Removed from your library'))
                       .catch((error: unknown) =>
                         setMessage(
                           error instanceof ApiError
                             ? error.message
-                            : 'Could not update status',
+                            : 'Could not remove book',
                         ),
                       );
                   }}
+                  className="btn-ghost"
                 >
-                  {STATUS_OPTIONS.map((status) => (
-                    <option key={status} value={status}>
-                      {READING_STATUS_LABELS[status]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setMessage(null);
-                  void removeEntry
-                    .mutateAsync(libraryEntry.id)
-                    .then(() => setMessage('Removed from your library'))
-                    .catch((error: unknown) =>
-                      setMessage(
-                        error instanceof ApiError
-                          ? error.message
-                          : 'Could not remove book',
-                      ),
-                    );
-                }}
-                className="rounded-md border border-ink/15 px-4 py-2 text-sm text-ink/70 disabled:opacity-60"
-              >
-                Remove from library
-              </button>
-            </>
-          ) : null}
+                  Remove from library
+                </button>
+              </>
+            ) : null}
 
-          <button
-            type="button"
-            onClick={() => setReportOpen(true)}
-            className="rounded-md border border-border px-4 py-2 text-sm text-secondary transition hover:border-accent/40 hover:text-ink"
-          >
-            Report cover issue
-          </button>
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="btn-ghost"
+            >
+              Report cover issue
+            </button>
 
-          {message ? (
-            <p className="text-sm text-ink/60">{message}</p>
-          ) : null}
+            {message ? (
+              <p className="w-full text-sm text-secondary sm:w-auto">{message}</p>
+            ) : null}
+          </div>
         </div>
-      </div>
-
-      <ReportCoverIssueDialog
-        open={reportOpen}
-        onClose={() => setReportOpen(false)}
-        bookTitle={book.title}
-        catalogBookId={stored ? book.id : catalogBookId ?? undefined}
-        providerVolumeId={stored ? undefined : book.providerVolumeId}
-      />
+      </section>
 
       {stored ? (
-        <section className="space-y-3 md:col-span-2">
-          <h2 className="font-display text-2xl text-ink">You might also like</h2>
+        <section className="space-y-4 border-t border-border pt-8">
+          <h2 className="font-display text-3xl text-ink">You might also like</h2>
           {similarQuery.isLoading ? (
-            <p className="text-sm text-ink/60">Loading suggestions…</p>
+            <p className="state-muted">Loading suggestions…</p>
           ) : null}
           {similarQuery.isError ? (
-            <p className="text-sm text-ink/55">
+            <p className="state-muted">
               Suggestions are unavailable right now.
             </p>
           ) : null}
           {similarQuery.data && similarQuery.data.items.length === 0 ? (
-            <p className="text-sm text-ink/55">No similar titles yet.</p>
+            <p className="state-muted">No similar titles yet.</p>
           ) : null}
           {similarQuery.data && similarQuery.data.items.length > 0 ? (
             <div className="book-discovery-grid">
@@ -321,26 +339,32 @@ export function BookDetailView({ book }: { book: DetailBook }) {
         </section>
       ) : null}
 
-      <div className="md:col-span-2">
-        <BookReviewsSection
-          catalogBookId={catalogBookId}
-          resolvingCatalog={!stored && providerCatalog.isLoading}
-          catalogError={
-            !stored && providerCatalog.isError
-              ? providerCatalog.error instanceof ApiError
-                ? providerCatalog.error.message
-                : 'Could not resolve this book in the Libris catalog'
-              : null
-          }
-          onRetryCatalog={
-            !stored
-              ? () => {
-                  void providerCatalog.refetch();
-                }
-              : undefined
-          }
-        />
-      </div>
+      <BookReviewsSection
+        catalogBookId={catalogBookId}
+        resolvingCatalog={!stored && providerCatalog.isLoading}
+        catalogError={
+          !stored && providerCatalog.isError
+            ? providerCatalog.error instanceof ApiError
+              ? providerCatalog.error.message
+              : 'Could not resolve this book in the Libris catalog'
+            : null
+        }
+        onRetryCatalog={
+          !stored
+            ? () => {
+                void providerCatalog.refetch();
+              }
+            : undefined
+        }
+      />
+
+      <ReportCoverIssueDialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        bookTitle={book.title}
+        catalogBookId={stored ? book.id : catalogBookId ?? undefined}
+        providerVolumeId={stored ? undefined : book.providerVolumeId}
+      />
     </div>
   );
 }

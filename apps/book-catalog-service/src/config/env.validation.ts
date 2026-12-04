@@ -20,11 +20,15 @@ export interface EnvironmentVariables {
   // Google Books (optional key; public volume requests work without it)
   GOOGLE_BOOKS_API_KEY: string;
   GOOGLE_BOOKS_TIMEOUT_MS: number;
+
+  /** In-process discovery response TTL. 0 disables caching. */
+  DISCOVERY_CACHE_TTL_SECONDS: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
 export const DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS = 5000;
+export const DEFAULT_DISCOVERY_CACHE_TTL_SECONDS = 300;
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
@@ -131,4 +135,10 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(100)
     .max(60_000)
     .default(DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS),
+
+  DISCOVERY_CACHE_TTL_SECONDS: Joi.number()
+    .integer()
+    .min(0)
+    .max(86_400)
+    .default(DEFAULT_DISCOVERY_CACHE_TTL_SECONDS),
 });

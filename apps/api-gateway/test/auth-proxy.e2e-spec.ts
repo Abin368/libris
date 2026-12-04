@@ -217,7 +217,9 @@ describe('Auth proxy (e2e)', () => {
         res.statusCode = 200;
         res.setHeader('content-type', 'application/json; charset=utf-8');
         res.setHeader('cache-control', 'no-store');
-        res.end('{"accessToken":"a.b.c","tokenType":"Bearer","expiresIn":900}');
+        res.end(
+          '{"accessToken":"a.b.c","tokenType":"Bearer","expiresIn":900,"user":{"id":"u1","role":"USER"}}',
+        );
       });
 
       const response = await http().post('/api/auth/login');
@@ -230,6 +232,7 @@ describe('Auth proxy (e2e)', () => {
         accessToken: 'a.b.c',
         tokenType: 'Bearer',
         expiresIn: 900,
+        user: { id: 'u1', role: 'USER' },
       });
     });
 

@@ -102,7 +102,14 @@ describe('AuthService', () => {
   });
 
   describe('register', () => {
-    it('hashes the password and creates the user', async () => {
+    beforeEach(() => {
+      prisma.user.create.mockResolvedValue({
+        id: createdUser.id,
+        role: 'USER',
+      });
+    });
+
+    it('hashes the password, creates the user, and issues a session', async () => {
       const result = await service.register({
         email: 'user@example.com',
         password: PASSWORD,
@@ -119,9 +126,13 @@ describe('AuthService', () => {
           passwordHash: PASSWORD_HASH,
           role: 'USER',
         },
-        select: { id: true, email: true, createdAt: true },
+        select: { id: true, role: true },
       });
-      expect(result).toEqual(createdUser);
+      expect(prisma.refreshSession.create).toHaveBeenCalled();
+      expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id, 'USER');
+      expect(result.accessToken).toBe('access.jwt.token');
+      expect(result.user).toEqual({ id: createdUser.id, role: 'USER' });
+      expect(passwords.verify).not.toHaveBeenCalled();
     });
 
     it('never accepts a role from the registration payload', async () => {
@@ -148,7 +159,8 @@ describe('AuthService', () => {
 
     it('never returns the passwordHash, even if persistence leaks it', async () => {
       prisma.user.create.mockResolvedValue({
-        ...createdUser,
+        id: createdUser.id,
+        role: 'USER',
         passwordHash: PASSWORD_HASH,
       });
 
@@ -159,7 +171,7 @@ describe('AuthService', () => {
 
       expect(result).not.toHaveProperty('passwordHash');
       expect(JSON.stringify(result)).not.toContain(PASSWORD_HASH);
-      expect(Object.keys(result).sort()).toEqual(['createdAt', 'email', 'id']);
+      expect(result.user).toEqual({ id: createdUser.id, role: 'USER' });
     });
 
     it('throws ConflictException when the email already exists', async () => {
@@ -257,6 +269,7 @@ describe('AuthService', () => {
       expect(accessTokens.issue).toHaveBeenCalledWith(createdUser.id, 'USER');
       expect(session.accessToken).toBe('access.jwt.token');
       expect(session.expiresIn).toBe(900);
+      expect(session.user).toEqual({ id: createdUser.id, role: 'USER' });
       expect(refreshTokens.isWellFormed(session.refreshToken)).toBe(true);
       expect(session.refreshTokenExpiresAt.getTime()).toBeGreaterThanOrEqual(
         before + refreshTtlSeconds * 1000,

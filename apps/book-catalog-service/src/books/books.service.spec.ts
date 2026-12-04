@@ -14,6 +14,7 @@ import type { NormalizedGoogleBook } from '../google-books/google-books.types.js
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_DISCOVERY_SECTIONS } from './books.discovery.js';
 import { BooksService } from './books.service.js';
+import type { DiscoveryCacheSettings } from './discovery-cache.settings.js';
 
 const USER_ID = '0192f5a0-0000-7000-8000-0000000000bb';
 const ADMIN_ID = '0192f5a0-0000-7000-8000-0000000000cc';
@@ -123,6 +124,7 @@ describe('BooksService', () => {
     service = new BooksService(
       googleBooks as unknown as GoogleBooksService,
       prisma as unknown as PrismaService,
+      { ttlMs: 60_000 } as DiscoveryCacheSettings,
     );
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
@@ -256,6 +258,28 @@ describe('BooksService', () => {
           books: [expect.objectContaining({ title: 'Dune' })],
         }),
       ]);
+    });
+
+    it('serves a cached discovery response on the second call', async () => {
+      googleBooks.search.mockResolvedValue({
+        totalItems: 1,
+        books: [sampleProviderBook()],
+      });
+
+      const first = await service.discovery({ genres: 'fantasy' });
+      const second = await service.discovery({ genres: 'fantasy' });
+
+      expect(second).toEqual(first);
+      expect(googleBooks.search).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not cache a fully unavailable discovery response', async () => {
+      googleBooks.search.mockRejectedValue(new GoogleBooksError('NETWORK'));
+
+      await service.discovery({ genres: 'fantasy' });
+      await service.discovery({ genres: 'fantasy' });
+
+      expect(googleBooks.search).toHaveBeenCalledTimes(2);
     });
   });
 
