@@ -132,15 +132,17 @@ export function BookCard({
       <div className="relative">
         <Link
           href={href}
-          className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
+          className="book-card-cover ring-border group-hover:ring-accent/50"
         >
-          <BookCover
-            title={book.title}
-            authors={book.authors}
-            coverImageUrl={book.coverImageUrl}
-            categories={book.categories}
-            sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
-          />
+          <div className="book-card-cover-media">
+            <BookCover
+              title={book.title}
+              authors={book.authors}
+              coverImageUrl={book.coverImageUrl}
+              categories={book.categories}
+              sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
+            />
+          </div>
         </Link>
 
         {showSaveAction || canReport ? (

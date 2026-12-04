@@ -78,6 +78,15 @@ describe('BookCard', () => {
     openReport.mockReset();
   });
 
+  it('uses the shared hover-ready cover shell without hiding save actions', () => {
+    const { container } = render(<BookCard book={sampleBook} />);
+    expect(container.querySelector('.book-card-cover')).toBeTruthy();
+    expect(container.querySelector('.book-card-cover-media')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Add to library' }),
+    ).toBeTruthy();
+  });
+
   it('renders optional explanation text', () => {
     render(
       <BookCard

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 
 import { BookDetailView } from '@/components/book-detail-view';
+import { BookPageLoader } from '@/components/book-page-loader';
 import { SiteHeader } from '@/components/site-header';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth-store';
@@ -34,7 +35,10 @@ export default function StoredBookDetailPage() {
         </div>
       ) : null}
       {looksLikeUuid && query.isLoading ? (
-        <p className="state-muted">Loading book details…</p>
+        <BookPageLoader
+          message="Turning to your next chapter..."
+          size="full"
+        />
       ) : null}
       {looksLikeUuid && query.isError ? (
         <div className="state-panel-error">

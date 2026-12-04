@@ -54,14 +54,16 @@ export function RecommendationItemCard({ item }: { item: RecommendationItem }) {
     <article className="group flex h-full min-w-0 flex-col">
       <Link
         href={href}
-        className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
+        className="book-card-cover ring-border group-hover:ring-accent/50"
       >
-        <BookCover
-          title={item.title}
-          authors={item.authors}
-          coverImageUrl={item.coverImageUrl}
-          sizes="160px"
-        />
+        <div className="book-card-cover-media">
+          <BookCover
+            title={item.title}
+            authors={item.authors}
+            coverImageUrl={item.coverImageUrl}
+            sizes="160px"
+          />
+        </div>
       </Link>
       <div className="mt-2 space-y-1">
         <Link href={href} className="block">

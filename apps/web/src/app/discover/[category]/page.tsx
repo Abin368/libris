@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
 import { BookCard } from '@/components/book-card';
+import { BookPageLoader } from '@/components/book-page-loader';
 import { PageBackButton } from '@/components/page-back-button';
 import { SiteHeader } from '@/components/site-header';
 import { useInfiniteBookSearch } from '@/hooks/use-infinite-book-search';
@@ -98,19 +99,10 @@ export default function DiscoverCategoryPage() {
         </div>
 
         {search.isInitialLoading ? (
-          <div className="space-y-3">
-            <p className="state-muted">Loading books…</p>
-            <div className="book-discovery-grid">
-              {Array.from({ length: DISCOVERY_CATEGORY_PAGE_SIZE }).map(
-                (_, index) => (
-                  <div
-                    key={index}
-                    className="aspect-[2/3] animate-pulse rounded-md bg-ink/10"
-                  />
-                ),
-              )}
-            </div>
-          </div>
+          <BookPageLoader
+            message="Finding your next read..."
+            size="full"
+          />
         ) : null}
 
         {search.isError ? (

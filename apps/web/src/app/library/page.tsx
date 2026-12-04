@@ -3,6 +3,8 @@
 import { useMemo } from 'react';
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 
+import { BookPageLoader } from '@/components/book-page-loader';
+import { EmptyBookshelf } from '@/components/empty-bookshelf';
 import { LibraryEntryCard } from '@/components/library-entry-card';
 import { SiteHeader } from '@/components/site-header';
 import {
@@ -21,25 +23,23 @@ const CATEGORY_LIMIT = 100;
 
 const CATEGORIES: {
   status: ReadingStatus;
-  emptyCopy: string;
+  emptyVariant: 'currently-reading' | 'want-to-read' | 'read';
   countKey: 'currentlyReading' | 'wantToRead' | 'read';
 }[] = [
   {
     status: 'CURRENTLY_READING',
     countKey: 'currentlyReading',
-    emptyCopy:
-      'Nothing on your nightstand yet. Move a saved book here when you start it.',
+    emptyVariant: 'currently-reading',
   },
   {
     status: 'WANT_TO_READ',
     countKey: 'wantToRead',
-    emptyCopy:
-      'Your wish list is empty. Save titles from discovery to read later.',
+    emptyVariant: 'want-to-read',
   },
   {
     status: 'READ',
     countKey: 'read',
-    emptyCopy: 'No finished books yet. Mark a title as read when you complete it.',
+    emptyVariant: 'read',
   },
 ];
 
@@ -113,6 +113,25 @@ export default function LibraryPage() {
     return map;
   }, [bookIds, bookQueries]);
 
+  const listsReady =
+    currentlyReadingQuery.isSuccess &&
+    wantToReadQuery.isSuccess &&
+    readQuery.isSuccess;
+
+  const libraryIsEmpty =
+    listsReady &&
+    (currentlyReadingItems?.length ?? 0) === 0 &&
+    (wantToReadItems?.length ?? 0) === 0 &&
+    (readItems?.length ?? 0) === 0;
+
+  const initialLibraryLoading =
+    (currentlyReadingQuery.isLoading ||
+      wantToReadQuery.isLoading ||
+      readQuery.isLoading) &&
+    !currentlyReadingQuery.data &&
+    !wantToReadQuery.data &&
+    !readQuery.data;
+
   return (
     <main className="page-shell-wide">
       <SiteHeader greeting="Your personal shelf" />
@@ -126,52 +145,67 @@ export default function LibraryPage() {
           </p>
         </div>
 
-        <nav
-          aria-label="Library categories"
-          className="flex flex-wrap gap-2"
-        >
-          {CATEGORIES.map((category) => {
-            const count = countsQuery.data?.[category.countKey];
-            const headingCount = countsQuery.isLoading
-              ? null
-              : (count ??
-                queriesByStatus[category.status].data?.total ??
-                0);
+        {initialLibraryLoading ? (
+          <BookPageLoader
+            message="Opening your bookshelf..."
+            size="full"
+          />
+        ) : null}
 
-            return (
-              <a
-                key={category.status}
-                href={`#library-category-${category.status}`}
-                className="inline-flex items-center gap-2 rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/80 transition hover:border-accent/50 hover:text-accent"
-              >
-                <span>{READING_STATUS_LABELS[category.status]}</span>
-                <span className="font-medium text-ink/45">
-                  {headingCount === null ? '…' : headingCount}
-                </span>
-              </a>
-            );
-          })}
-        </nav>
+        {!initialLibraryLoading && libraryIsEmpty ? (
+          <EmptyBookshelf variant="library" showIllustration />
+        ) : null}
 
-        {CATEGORIES.map((category) => {
-          const listQuery = queriesByStatus[category.status];
-          const count = countsQuery.data?.[category.countKey];
-          const headingCount = countsQuery.isLoading
-            ? null
-            : (count ?? listQuery.data?.total ?? 0);
+        {!initialLibraryLoading && !libraryIsEmpty ? (
+          <>
+            <nav
+              aria-label="Library categories"
+              className="flex flex-wrap gap-2"
+            >
+              {CATEGORIES.map((category) => {
+                const count = countsQuery.data?.[category.countKey];
+                const headingCount = countsQuery.isLoading
+                  ? null
+                  : (count ??
+                    queriesByStatus[category.status].data?.total ??
+                    0);
 
-          return (
-            <LibraryCategorySection
-              key={category.status}
-              status={category.status}
-              headingCount={headingCount}
-              emptyCopy={category.emptyCopy}
-              listQuery={listQuery}
-              booksById={booksById}
-              bookLoadingById={bookLoadingById}
-            />
-          );
-        })}
+                return (
+                  <a
+                    key={category.status}
+                    href={`#library-category-${category.status}`}
+                    className="inline-flex items-center gap-2 rounded-md border border-ink/15 px-3 py-1.5 text-sm text-ink/80 transition hover:border-accent/50 hover:text-accent"
+                  >
+                    <span>{READING_STATUS_LABELS[category.status]}</span>
+                    <span className="font-medium text-ink/45">
+                      {headingCount === null ? '…' : headingCount}
+                    </span>
+                  </a>
+                );
+              })}
+            </nav>
+
+            {CATEGORIES.map((category) => {
+              const listQuery = queriesByStatus[category.status];
+              const count = countsQuery.data?.[category.countKey];
+              const headingCount = countsQuery.isLoading
+                ? null
+                : (count ?? listQuery.data?.total ?? 0);
+
+              return (
+                <LibraryCategorySection
+                  key={category.status}
+                  status={category.status}
+                  headingCount={headingCount}
+                  emptyVariant={category.emptyVariant}
+                  listQuery={listQuery}
+                  booksById={booksById}
+                  bookLoadingById={bookLoadingById}
+                />
+              );
+            })}
+          </>
+        ) : null}
       </section>
     </main>
   );
@@ -180,14 +214,14 @@ export default function LibraryPage() {
 function LibraryCategorySection({
   status,
   headingCount,
-  emptyCopy,
+  emptyVariant,
   listQuery,
   booksById,
   bookLoadingById,
 }: {
   status: ReadingStatus;
   headingCount: number | null;
-  emptyCopy: string;
+  emptyVariant: 'currently-reading' | 'want-to-read' | 'read';
   listQuery: UseQueryResult<LibraryListResponse, ApiError>;
   booksById: Map<string, StoredBook | undefined>;
   bookLoadingById: Map<string, boolean>;
@@ -205,12 +239,17 @@ function LibraryCategorySection({
           {label}
         </h2>
         <p className="text-sm text-ink/55">
-          {headingCount === null ? '…' : `${headingCount} book${headingCount === 1 ? '' : 's'}`}
+          {headingCount === null
+            ? '…'
+            : `${headingCount} book${headingCount === 1 ? '' : 's'}`}
         </p>
       </div>
 
-      {listQuery.isLoading ? (
-        <p className="text-sm text-ink/60">Loading your library…</p>
+      {listQuery.isLoading && !listQuery.data ? (
+        <BookPageLoader
+          message="Opening your bookshelf..."
+          size="compact"
+        />
       ) : null}
 
       {listQuery.isError ? (
@@ -227,7 +266,10 @@ function LibraryCategorySection({
       ) : null}
 
       {listQuery.isSuccess && items.length === 0 ? (
-        <p className="text-sm text-ink/60">{emptyCopy}</p>
+        <EmptyBookshelf
+          variant={emptyVariant}
+          showIllustration={false}
+        />
       ) : null}
 
       {items.length > 0 ? (

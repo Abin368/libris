@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { BookCover } from '@/components/book-cover';
 import { OverflowMenu } from '@/components/overflow-menu';
@@ -159,15 +159,17 @@ export function LibraryEntryCard({
       <div className="relative">
         <Link
           href={href}
-          className="relative block aspect-[2/3] overflow-hidden rounded-md bg-elevated ring-1 ring-border transition group-hover:ring-accent/40"
+          className="book-card-cover ring-border group-hover:ring-accent/50"
         >
-          <BookCover
-            title={title}
-            authors={book?.authors}
-            coverImageUrl={book?.coverImageUrl}
-            categories={book?.categories}
-            sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
-          />
+          <div className="book-card-cover-media">
+            <BookCover
+              title={title}
+              authors={book?.authors}
+              coverImageUrl={book?.coverImageUrl}
+              categories={book?.categories}
+              sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
+            />
+          </div>
         </Link>
 
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-end p-1.5">
@@ -267,7 +269,7 @@ export function LibraryEntryCard({
   );
 }
 
-function ReadingProgressBar({
+export function ReadingProgressBar({
   percent,
   currentPage,
   totalPages,
@@ -277,6 +279,8 @@ function ReadingProgressBar({
   totalPages: number | null;
 }) {
   const value = percent ?? 0;
+  const previousPercent = useRef<number | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
   const label =
     percent !== null
       ? `${percent}% complete`
@@ -284,8 +288,30 @@ function ReadingProgressBar({
         ? `Page ${currentPage} of ${totalPages}`
         : `Page ${currentPage}`;
 
+  useEffect(() => {
+    const previous = previousPercent.current;
+    if (
+      percent === 100 &&
+      previous !== null &&
+      previous < 100
+    ) {
+      setCelebrate(true);
+    }
+    if (percent !== null) {
+      previousPercent.current = percent;
+    }
+  }, [percent]);
+
+  useEffect(() => {
+    if (!celebrate) {
+      return;
+    }
+    const timer = window.setTimeout(() => setCelebrate(false), 950);
+    return () => window.clearTimeout(timer);
+  }, [celebrate]);
+
   return (
-    <div className="space-y-1">
+    <div className="relative space-y-1">
       <div
         role="progressbar"
         aria-valuemin={0}
@@ -296,11 +322,25 @@ function ReadingProgressBar({
         className="h-1.5 overflow-hidden rounded-full bg-ink/15"
       >
         <div
-          className="h-full rounded-full bg-accent transition-[width] duration-300"
+          className="reading-progress-fill h-full rounded-full bg-accent"
           style={{ width: `${value}%` }}
         />
       </div>
-      <p className="text-xs text-secondary">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-secondary">{label}</p>
+        {celebrate ? (
+          <p
+            className="reading-progress-celebrate relative text-xs font-medium text-accent"
+            aria-live="polite"
+          >
+            <span
+              className="reading-progress-spark pointer-events-none absolute -left-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-accent"
+              aria-hidden="true"
+            />
+            Finished
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

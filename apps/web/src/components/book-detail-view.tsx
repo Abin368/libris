@@ -131,7 +131,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
       </div>
 
       <section className="grid w-full items-start gap-8 md:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] md:gap-10 lg:grid-cols-[minmax(14rem,18rem)_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
-        <div className="relative aspect-[2/3] w-full max-w-[15rem] overflow-hidden rounded-xl bg-elevated shadow-lg ring-1 ring-border md:max-w-none">
+        <div className="book-detail-enter-cover relative aspect-[2/3] w-full max-w-[15rem] overflow-hidden rounded-xl bg-elevated shadow-lg ring-1 ring-border md:max-w-none">
           <BookCover
             title={book.title}
             authors={book.authors}
@@ -142,7 +142,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
           />
         </div>
 
-        <div className="min-w-0 space-y-7">
+        <div className="book-detail-enter-meta min-w-0 space-y-7">
           <div className="space-y-3">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
               {sourceLabel}

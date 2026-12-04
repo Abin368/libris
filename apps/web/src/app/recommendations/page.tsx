@@ -2,6 +2,7 @@
 
 import { useRef } from 'react';
 
+import { BookPageLoader } from '@/components/book-page-loader';
 import { RecommendationItemCard } from '@/components/recommendation-item-card';
 import { SiteHeader } from '@/components/site-header';
 import { usePaginatedRecommendations } from '@/hooks/use-paginated-recommendations';
@@ -134,14 +135,10 @@ function RecommendationShelfSection({
       </div>
 
       {query.isLoading && offset === 0 ? (
-        <div className="book-discovery-grid">
-          {Array.from({ length: 7 }).map((_, index) => (
-            <div
-              key={index}
-              className="aspect-[2/3] animate-pulse rounded-md bg-ink/10"
-            />
-          ))}
-        </div>
+        <BookPageLoader
+          message="Gathering your recommendations..."
+          size="compact"
+        />
       ) : null}
 
       {query.isError && offset === 0 ? (

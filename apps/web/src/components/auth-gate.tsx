@@ -1,9 +1,10 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { BackToTopHost } from '@/components/back-to-top-host';
+import { BookPageLoader } from '@/components/book-page-loader';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
@@ -12,6 +13,7 @@ const PUBLIC_AUTH_PATHS = new Set(['/login', '/register']);
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [mounted, setMounted] = useState(false);
   const bootstrapped = useAuthStore((state) => state.bootstrapped);
   const accessToken = useAuthStore((state) => state.accessToken);
   const genresHydrated = useGenrePreferencesStore((state) => state.hydrated);
@@ -21,6 +23,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const isPublicAuthPath = PUBLIC_AUTH_PATHS.has(pathname);
   const isLandingPath = pathname === '/';
   const isPublicPath = isPublicAuthPath || isLandingPath;
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!bootstrapped || !genresHydrated) {
@@ -57,14 +63,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   // Login/register can render immediately; landing and protected routes wait
   // for session bootstrap so authenticated users are not flashed the marketing page.
+  // `mounted` keeps SSR and the first client paint on the same loader tree so
+  // persisted client auth state cannot hydrate against a mismatched shell.
   if (isPublicAuthPath) {
     return children;
   }
 
-  if (!bootstrapped || !genresHydrated) {
+  if (!mounted || !bootstrapped || !genresHydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-lg text-secondary">
-        Loading Libris…
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <BookPageLoader message="Opening your bookshelf..." size="full" />
       </div>
     );
   }
