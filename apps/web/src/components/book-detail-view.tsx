@@ -119,9 +119,9 @@ export function BookDetailView({ book }: { book: DetailBook }) {
 
   return (
     <div className="w-full space-y-10">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <PageBackButton fallbackHref="/" label="Go back to previous page" />
-        <p className="text-sm text-secondary">
+        <p className="min-w-0 truncate text-sm text-secondary">
           <Link href="/" className="nav-link">
             Discover
           </Link>
@@ -130,27 +130,27 @@ export function BookDetailView({ book }: { book: DetailBook }) {
         </p>
       </div>
 
-      <section className="grid w-full items-start gap-8 md:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] md:gap-10 lg:grid-cols-[minmax(14rem,18rem)_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
-        <div className="book-detail-enter-cover relative aspect-[2/3] w-full max-w-[15rem] overflow-hidden rounded-xl bg-elevated shadow-lg ring-1 ring-border md:max-w-none">
+      <section className="grid w-full items-start gap-6 sm:gap-8 md:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] md:gap-10 lg:grid-cols-[minmax(14rem,18rem)_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
+        <div className="book-detail-enter-cover relative mx-auto aspect-[2/3] w-full max-w-[13.5rem] overflow-hidden rounded-xl bg-elevated shadow-lg ring-1 ring-border sm:max-w-[15rem] md:mx-0 md:max-w-none">
           <BookCover
             title={book.title}
             authors={book.authors}
             coverImageUrl={book.coverImageUrl}
             categories={book.categories}
-            sizes="(max-width: 768px) 240px, 320px"
+            sizes="(max-width: 768px) 216px, 320px"
             priority
           />
         </div>
 
-        <div className="book-detail-enter-meta min-w-0 space-y-7">
-          <div className="space-y-3">
+        <div className="book-detail-enter-meta min-w-0 space-y-5 sm:space-y-7">
+          <div className="space-y-2.5 text-center sm:space-y-3 md:text-left">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
               {sourceLabel}
             </p>
-            <h1 className="font-display text-4xl leading-tight text-ink sm:text-5xl">
+            <h1 className="font-display text-3xl leading-tight text-ink sm:text-4xl lg:text-5xl">
               {book.title}
             </h1>
-            <p className="text-lg text-secondary">{authors}</p>
+            <p className="text-base text-secondary sm:text-lg">{authors}</p>
           </div>
 
           <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -218,8 +218,8 @@ export function BookDetailView({ book }: { book: DetailBook }) {
             </section>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-6">
-            <Link href="/library" className="btn-ghost">
+          <div className="flex flex-col gap-3 border-t border-border pt-6 sm:flex-row sm:flex-wrap sm:items-center">
+            <Link href="/library" className="btn-ghost w-full sm:w-auto">
               My Library
             </Link>
 
@@ -228,7 +228,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
                 type="button"
                 onClick={() => void handleSaveProvider()}
                 disabled={busy}
-                className="btn-primary"
+                className="btn-primary w-full sm:w-auto"
               >
                 {busy ? 'Saving…' : 'Save to Libris'}
               </button>
@@ -239,7 +239,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
                 type="button"
                 onClick={() => void handleAddStored()}
                 disabled={busy || libraryQuery.isLoading}
-                className="btn-primary"
+                className="btn-primary w-full sm:w-auto"
               >
                 {busy ? 'Adding…' : 'Add to My Library'}
               </button>
@@ -247,10 +247,10 @@ export function BookDetailView({ book }: { book: DetailBook }) {
 
             {libraryEntry ? (
               <>
-                <label className="flex items-center gap-2 text-sm text-secondary">
+                <label className="flex w-full flex-col gap-2 text-sm text-secondary sm:w-auto sm:flex-row sm:items-center">
                   <span>Status</span>
                   <select
-                    className="rounded-lg border border-border bg-elevated px-3 py-2 text-ink outline-none transition focus:border-accent"
+                    className="min-h-11 rounded-lg border border-border bg-elevated px-3 py-2 text-ink outline-none transition focus:border-accent"
                     value={libraryEntry.status}
                     disabled={busy}
                     onChange={(event) => {
@@ -293,7 +293,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
                         ),
                       );
                   }}
-                  className="btn-ghost"
+                  className="btn-ghost w-full sm:w-auto"
                 >
                   Remove from library
                 </button>
@@ -303,7 +303,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
             <button
               type="button"
               onClick={() => setReportOpen(true)}
-              className="btn-ghost"
+              className="btn-ghost w-full sm:w-auto"
             >
               Report cover issue
             </button>

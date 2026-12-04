@@ -71,7 +71,11 @@ function AuthenticatedHomePage() {
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
             placeholder="Search by title, author or ISBN"
-            className="input-field rounded-xl px-4 py-3.5"
+            className="input-field rounded-xl px-4 py-3 text-base sm:py-3.5"
+            enterKeyHint="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
           />
         </label>
         {searchInput.trim().length > 0 && searchInput.trim().length < 2 ? (
@@ -87,7 +91,7 @@ function AuthenticatedHomePage() {
 
       {canSearch ? (
         <section className="space-y-4">
-          <h2 className="font-display text-3xl text-ink">
+          <h2 className="font-display text-2xl text-ink sm:text-3xl">
             Search results for “{searchClassification.displayQuery}”
           </h2>
           {searchQuery.isLoading ? (
@@ -116,18 +120,24 @@ function AuthenticatedHomePage() {
         </section>
       ) : null}
 
-      <section className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="font-display text-4xl text-ink">Discover books</h2>
-            <p className="mt-2 text-base text-secondary">
+      <section className="space-y-5 sm:space-y-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-3">
+          <div className="min-w-0">
+            <h2 className="font-display text-3xl text-ink sm:text-4xl">
+              Discover books
+            </h2>
+            <p className="mt-2 max-w-3xl text-sm text-secondary sm:text-base">
               Browse latest releases, popular titles ranked from Google Books
               ratings, and genre shelves. Provider results stay outside your
               catalog until you explicitly save a book.
             </p>
           </div>
           {discoveryQuery.isRefreshing ? (
-            <p className="state-muted text-sm" role="status" aria-live="polite">
+            <p
+              className="state-muted shrink-0 text-sm"
+              role="status"
+              aria-live="polite"
+            >
               Refreshing shelves…
             </p>
           ) : null}

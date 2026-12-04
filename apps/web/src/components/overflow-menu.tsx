@@ -92,7 +92,7 @@ export function OverflowMenu({
           setOpen((value) => !value);
         }}
         onKeyDown={onTriggerKeyDown}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-canvas/85 text-ink shadow-sm ring-1 ring-border/80 backdrop-blur-sm transition hover:bg-canvas hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-canvas/85 text-ink shadow-sm ring-1 ring-border/80 backdrop-blur-sm transition hover:bg-canvas hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-8 sm:w-8"
       >
         {children ?? (
           <span aria-hidden="true" className="text-lg leading-none">
@@ -106,14 +106,14 @@ export function OverflowMenu({
           id={menuId}
           role="menu"
           aria-label={label}
-          className="absolute right-0 z-20 mt-1 min-w-[10.5rem] overflow-hidden rounded-md bg-elevated py-1 shadow-lg ring-1 ring-border"
+          className="absolute right-0 z-20 mt-1 min-w-[11rem] overflow-hidden rounded-md bg-elevated py-1 shadow-lg ring-1 ring-border"
         >
           {items.map((item) => (
             <li key={item.id} role="none">
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full px-3 py-2 text-left text-sm text-ink transition hover:bg-accent/15 hover:text-accent"
+                className="block min-h-11 w-full px-3 py-2.5 text-left text-sm text-ink transition hover:bg-accent/15 hover:text-accent sm:min-h-0 sm:py-2"
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();

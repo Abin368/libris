@@ -74,15 +74,15 @@ export default function DiscoverCategoryPage() {
     <main className="page-shell-wide">
       <SiteHeader greeting={`Browsing ${category.title}`} />
 
-      <section className="space-y-6">
+      <section className="space-y-5 sm:space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="mb-3 flex items-center gap-3">
+          <div className="min-w-0">
+            <div className="mb-3 flex flex-wrap items-center gap-2 sm:gap-3">
               <PageBackButton
                 fallbackHref="/"
                 label="Go back to previous page"
               />
-              <p className="text-sm text-secondary">
+              <p className="min-w-0 truncate text-sm text-secondary">
                 <Link href="/" className="nav-link">
                   Discover
                 </Link>
@@ -90,10 +90,10 @@ export default function DiscoverCategoryPage() {
                 <span className="text-ink">{category.title}</span>
               </p>
             </div>
-            <h1 className="mt-2 font-display text-4xl text-ink">
+            <h1 className="mt-2 font-display text-3xl text-ink sm:text-4xl">
               {category.title}
             </h1>
-            <p className="mt-2 max-w-2xl text-base text-secondary">
+            <p className="mt-2 max-w-2xl text-sm text-secondary sm:text-base">
               {category.description ??
                 `More books from Google Books for this shelf. Results load in batches of ${DISCOVERY_CATEGORY_PAGE_SIZE}.`}
             </p>
@@ -149,7 +149,7 @@ export default function DiscoverCategoryPage() {
                   type="button"
                   onClick={() => void search.fetchMore()}
                   disabled={!search.canFetchMore}
-                  className="btn-secondary min-w-[12rem]"
+                  className="btn-secondary w-full max-w-sm sm:w-auto sm:min-w-[12rem]"
                 >
                   {search.isFetchingMore
                     ? 'Fetching more…'

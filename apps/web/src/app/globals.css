@@ -26,8 +26,16 @@
 
 @layer base {
   html {
-    font-size: 17px;
+    font-size: 16px;
     scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  @media (min-width: 640px) {
+    html {
+      font-size: 17px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -61,8 +69,16 @@
       linear-gradient(180deg, #0b0b0b 0%, #101010 55%, #0b0b0b 100%);
     background-attachment: fixed;
     min-height: 100vh;
+    min-height: 100dvh;
     font-size: 1rem;
     line-height: 1.65;
+    overflow-x: clip;
+  }
+
+  @media (max-width: 1023px) {
+    body {
+      background-attachment: scroll;
+    }
   }
 
   ::selection {
@@ -94,7 +110,24 @@
   }
 
   .page-shell {
-    @apply mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8;
+    @apply mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-8 py-6 sm:gap-10 sm:py-8;
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (min-width: 640px) {
+    .page-shell {
+      padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+      padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .page-shell {
+      padding-left: max(2rem, env(safe-area-inset-left, 0px));
+      padding-right: max(2rem, env(safe-area-inset-right, 0px));
+    }
   }
 
   /*
@@ -103,21 +136,51 @@
    * keep their own limits where needed.
    */
   .page-shell-wide {
-    @apply mx-auto flex min-h-screen w-full max-w-none flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8 xl:px-10;
+    @apply mx-auto flex min-h-screen w-full max-w-none flex-col gap-8 py-6 sm:gap-10 sm:py-8;
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (min-width: 640px) {
+    .page-shell-wide {
+      padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+      padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .page-shell-wide {
+      padding-left: max(2rem, env(safe-area-inset-left, 0px));
+      padding-right: max(2rem, env(safe-area-inset-right, 0px));
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .page-shell-wide {
+      padding-left: max(2.5rem, env(safe-area-inset-left, 0px));
+      padding-right: max(2.5rem, env(safe-area-inset-right, 0px));
+    }
   }
 
   /*
-   * Responsive book grid: auto-fill with a sensible minimum card width so
-   * columns grow with available space without horizontal overflow.
+   * Responsive book grid: 2 columns on phones, then auto-fill as width grows.
+   * Uses a fluid minimum so cards never overflow narrow viewports.
    */
   .book-discovery-grid {
-    @apply grid gap-x-4 gap-y-7;
-    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    @apply grid gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-7;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (min-width: 480px) {
+    .book-discovery-grid {
+      grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
+    }
   }
 
   @media (min-width: 640px) {
     .book-discovery-grid {
-      grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
     }
   }
 
@@ -127,16 +190,22 @@
     }
   }
 
+  @media (min-width: 1440px) {
+    .book-discovery-grid {
+      grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    }
+  }
+
   .surface-panel {
-    @apply rounded-2xl border border-border bg-elevated p-8 shadow-none backdrop-blur-sm;
+    @apply rounded-2xl border border-border bg-elevated p-5 shadow-none backdrop-blur-sm sm:p-8;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center rounded-lg bg-accent px-5 py-2.5 text-base font-semibold text-canvas transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-5 py-2.5 text-base font-semibold text-canvas transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center rounded-lg border border-border bg-transparent px-5 py-2.5 text-base font-medium text-ink transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-transparent px-5 py-2.5 text-base font-medium text-ink transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .btn-secondary:hover {
@@ -144,7 +213,7 @@
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center rounded-lg border border-border px-3.5 py-2 text-base font-medium text-secondary transition hover:text-ink disabled:opacity-60;
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-3.5 py-2 text-base font-medium text-secondary transition hover:text-ink disabled:opacity-60;
   }
 
   .btn-ghost:hover {
@@ -169,7 +238,7 @@
   }
 
   .nav-icon-link {
-    @apply relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-secondary outline-none transition hover:bg-elevated hover:text-ink focus-visible:ring-2;
+    @apply relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-secondary outline-none transition hover:bg-elevated hover:text-ink focus-visible:ring-2;
   }
 
   .nav-icon-link:focus-visible {
@@ -191,10 +260,24 @@
     @apply opacity-100;
   }
 
+  /* Mobile drawer rows: icon + visible label, no hover tooltips. */
+  .nav-mobile-link {
+    @apply relative inline-flex min-h-12 w-full items-center gap-3 rounded-lg border border-border/80 bg-surface/50 px-3.5 py-2.5 text-base font-medium text-secondary transition hover:border-accent/40 hover:bg-elevated hover:text-ink;
+  }
+
+  .nav-mobile-link-active {
+    @apply border-accent/50 text-accent;
+  }
+
   @media (max-width: 1023px) {
     .nav-icon-link[data-tooltip]::after {
-      left: 0;
-      transform: none;
+      content: none;
+    }
+  }
+
+  @media (hover: none) {
+    .nav-icon-link[data-tooltip]::after {
+      content: none;
     }
   }
 
@@ -280,30 +363,32 @@
 
   /* —— Cinematic book page loader —— */
   .book-page-loader {
-    @apply flex flex-col items-center justify-center gap-5 text-center;
+    @apply flex flex-col items-center justify-center gap-4 text-center sm:gap-5;
     min-height: 8rem;
+    width: 100%;
+    padding-inline: 0.75rem;
   }
 
   .book-page-loader--full {
-    @apply min-h-[16rem] py-10;
+    @apply min-h-[13rem] py-8 sm:min-h-[16rem] sm:py-10;
   }
 
   .book-page-loader--compact {
-    @apply min-h-[8.5rem] py-4;
+    @apply min-h-[7.5rem] py-3 sm:min-h-[8.5rem] sm:py-4;
   }
 
   .book-page-loader__stage {
     position: relative;
-    width: 11.5rem;
-    height: 8.75rem;
+    width: min(11.5rem, 72vw);
+    height: min(8.75rem, 54vw);
     display: grid;
     place-items: center;
     isolation: isolate;
   }
 
   .book-page-loader--compact .book-page-loader__stage {
-    width: 8.75rem;
-    height: 6.75rem;
+    width: min(8.75rem, 58vw);
+    height: min(6.75rem, 44vw);
   }
 
   .book-page-loader__atmosphere {
@@ -395,15 +480,15 @@
 
   .book-page-loader__scene {
     position: relative;
-    width: 7.5rem;
-    height: 6.1rem;
+    width: min(7.5rem, 48vw);
+    height: min(6.1rem, 39vw);
     perspective: 1100px;
     z-index: 3;
   }
 
   .book-page-loader--compact .book-page-loader__scene {
-    width: 5.75rem;
-    height: 4.7rem;
+    width: min(5.75rem, 40vw);
+    height: min(4.7rem, 32vw);
   }
 
   .book-page-loader__book {
@@ -666,7 +751,7 @@
   }
 
   .book-page-loader__message {
-    @apply max-w-xs text-sm text-secondary;
+    @apply max-w-[16rem] px-2 text-sm leading-relaxed text-secondary sm:max-w-xs;
   }
 
   @media (prefers-reduced-motion: reduce) {

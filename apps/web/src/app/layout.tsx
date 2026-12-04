@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Fraunces, Source_Sans_3 } from 'next/font/google';
 
 import { AuthGate } from '@/components/auth-gate';
@@ -20,6 +20,13 @@ export const metadata: Metadata = {
   title: 'Libris',
   description:
     'Discover your next favourite book, build your personal library and track your reading journey with Libris.',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#0b0b0b',
 };
 
 export default function RootLayout({

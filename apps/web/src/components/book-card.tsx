@@ -160,13 +160,13 @@ export function BookCard({
               authors={book.authors}
               coverImageUrl={book.coverImageUrl}
               categories={book.categories}
-              sizes="(max-width: 640px) 45vw, (max-width: 1024px) 22vw, 160px"
+              sizes="(max-width: 479px) 46vw, (max-width: 640px) 30vw, (max-width: 1024px) 22vw, 160px"
             />
           </div>
         </Link>
 
         {showSaveAction || canReport ? (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-1.5">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-1 sm:gap-2 sm:p-1.5">
             {canReport ? (
               <div className="pointer-events-auto">
                 <OverflowMenu
@@ -197,7 +197,7 @@ export function BookCard({
                 }
                 title={inLibrary ? 'In your library' : 'Add to library'}
                 aria-pressed={inLibrary}
-                className={`pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md shadow-sm ring-1 backdrop-blur-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+                className={`pointer-events-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md shadow-sm ring-1 backdrop-blur-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 sm:h-8 sm:w-8 ${
                   inLibrary
                     ? 'bg-accent text-canvas ring-accent/70'
                     : 'bg-canvas/85 text-ink ring-border/80 hover:bg-canvas hover:text-accent'
@@ -220,13 +220,17 @@ export function BookCard({
       </div>
 
       <div className="mt-2 flex min-h-0 flex-1 flex-col">
-        <Link href={href} className="block min-h-[3.5rem]">
-          <h3 className="line-clamp-2 text-base font-semibold leading-snug text-ink">
+        <Link href={href} className="block min-h-[3.25rem] sm:min-h-[3.5rem]">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-ink sm:text-base">
             {book.title}
           </h3>
-          <p className="mt-1 line-clamp-1 text-sm text-secondary">{authors}</p>
+          <p className="mt-1 line-clamp-1 text-xs text-secondary sm:text-sm">
+            {authors}
+          </p>
           {publishedLabel ? (
-            <p className="mt-1 text-xs text-secondary/90">{publishedLabel}</p>
+            <p className="mt-1 text-[0.7rem] text-secondary/90 sm:text-xs">
+              {publishedLabel}
+            </p>
           ) : null}
         </Link>
 
