@@ -48,8 +48,9 @@ export const FEATURED_DISCOVERY_SECTIONS: readonly DiscoverySectionDefinition[] 
         'new-releases',
         'new releases',
       ],
-      // Broader than subject:fiction — Google's newest subject results are often
-      // sparse academic records without covers; trade "fiction" yields better cards.
+      // Trade keyword + newest ordering. Google Books is not a complete global
+      // new-release feed — quality ranking drops academic/catalogue noise and
+      // prefers recent reader-facing titles when the provider supplies dates.
       query: 'fiction',
       orderBy: 'newest',
       ranking: 'newest',

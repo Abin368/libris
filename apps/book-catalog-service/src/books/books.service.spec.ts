@@ -272,10 +272,12 @@ describe('BooksService', () => {
 
     it('keeps successful sections when one section fails', async () => {
       googleBooks.search.mockImplementation(async ({ query }) => {
-        if (String(query).includes('fantasy')) {
+        const q = String(query);
+        // Only the Fantasy genre shelf query fails — not Latest Releases, which
+        // may mention fantasy among several reader-facing subjects.
+        if (q === 'fantasy') {
           throw new GoogleBooksError('NETWORK');
         }
-        const q = String(query);
         return {
           totalItems: 1,
           books: [
@@ -402,6 +404,98 @@ describe('BooksService', () => {
       expect(second).toEqual(first);
       // Featured (2) + fantasy (1) = 3 searches on first call only.
       expect(googleBooks.search).toHaveBeenCalledTimes(3);
+    });
+
+    it('rotates shelves from cached candidates without extra Google calls', async () => {
+      googleBooks.search.mockImplementation(async ({ query }) => {
+        const q = String(query);
+        const books = Array.from({ length: 12 }, (_, index) =>
+          sampleProviderBook({
+            providerVolumeId: `${q}-${index}`,
+            title: `${q} ${index}`,
+            publishedDate: `2025-${String((index % 9) + 1).padStart(2, '0')}-15`,
+            categories: ['Fiction', 'Fantasy'],
+            isbn10: null,
+            isbn13: null,
+            averageRating: 4,
+            ratingsCount: 100 + index,
+          }),
+        );
+        return { totalItems: books.length, books };
+      });
+
+      const first = await service.discovery({
+        genres: 'fantasy',
+        sessionSeed: 'seed-one',
+        rotation: 0,
+      });
+      const second = await service.discovery({
+        genres: 'fantasy',
+        sessionSeed: 'seed-two',
+        rotation: 0,
+      });
+      const rotated = await service.discovery({
+        genres: 'fantasy',
+        sessionSeed: 'seed-one',
+        rotation: 4,
+      });
+
+      expect(googleBooks.search).toHaveBeenCalledTimes(3);
+      const firstLatest = first.sections.find(
+        (section) => section.id === 'latest-releases',
+      )?.books;
+      const secondLatest = second.sections.find(
+        (section) => section.id === 'latest-releases',
+      )?.books;
+      const rotatedLatest = rotated.sections.find(
+        (section) => section.id === 'latest-releases',
+      )?.books;
+      expect(firstLatest?.length).toBeGreaterThan(0);
+      expect(
+        firstLatest?.map((book) => book.providerVolumeId).join(','),
+      ).not.toEqual(
+        secondLatest?.map((book) => book.providerVolumeId).join(','),
+      );
+      expect(
+        firstLatest?.map((book) => book.providerVolumeId).join(','),
+      ).not.toEqual(
+        rotatedLatest?.map((book) => book.providerVolumeId).join(','),
+      );
+    });
+
+    it('avoids recently shown volume ids when assembling shelves', async () => {
+      const recent = sampleProviderBook({
+        providerVolumeId: 'recent-vol',
+        title: 'Recently Shown',
+        publishedDate: '2025-10-01',
+        categories: ['Fiction'],
+        isbn10: '1111111111',
+        isbn13: '9781111111111',
+      });
+      const fresh = sampleProviderBook({
+        providerVolumeId: 'fresh-vol',
+        title: 'Fresh Pick',
+        publishedDate: '2025-11-01',
+        categories: ['Fiction'],
+        isbn10: '2222222222',
+        isbn13: '9782222222222',
+      });
+      googleBooks.search.mockResolvedValue({
+        totalItems: 2,
+        books: [recent, fresh],
+      });
+
+      const result = await service.discovery({
+        genres: 'fantasy',
+        excludeVolumeIds: 'recent-vol',
+      });
+
+      const latest = result.sections.find(
+        (section) => section.id === 'latest-releases',
+      );
+      expect(latest?.books.map((book) => book.providerVolumeId)).toEqual([
+        'fresh-vol',
+      ]);
     });
 
     it('does not cache a fully unavailable discovery response', async () => {

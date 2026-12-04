@@ -21,9 +21,10 @@ interface BookPageLoaderProps {
 }
 
 /**
- * Premium 2D open-book page-turn loader for meaningful route/section waits.
+ * Premium cinematic closed-to-open book loader for meaningful route/section waits.
  * Animation is CSS-only; starts paused (`data-animating="false"`) on both SSR
  * and the first client paint, then enables after mount / viewport visibility.
+ * `prefers-reduced-motion` forces a static illuminated open-book state via CSS.
  */
 export function BookPageLoader({
   message = 'Turning to your next chapter...',
@@ -66,17 +67,32 @@ export function BookPageLoader({
       data-animating={animating ? 'true' : 'false'}
     >
       <div className="book-page-loader__stage" aria-hidden="true">
+        <div className="book-page-loader__atmosphere" />
         <div className="book-page-loader__glow" />
-        <div className="book-page-loader__book">
-          <div className="book-page-loader__spine" />
-          <div className="book-page-loader__cover book-page-loader__cover--left" />
-          <div className="book-page-loader__cover book-page-loader__cover--right" />
-          <div className="book-page-loader__page book-page-loader__page--base-left" />
-          <div className="book-page-loader__page book-page-loader__page--base-right" />
-          <div className="book-page-loader__page book-page-loader__page--flip book-page-loader__page--flip-a" />
-          <div className="book-page-loader__page book-page-loader__page--flip book-page-loader__page--flip-b" />
-          <div className="book-page-loader__edge book-page-loader__edge--left" />
-          <div className="book-page-loader__edge book-page-loader__edge--right" />
+        <span className="book-page-loader__particle book-page-loader__particle--1" />
+        <span className="book-page-loader__particle book-page-loader__particle--2" />
+        <span className="book-page-loader__particle book-page-loader__particle--3" />
+        <span className="book-page-loader__particle book-page-loader__particle--4" />
+        <span className="book-page-loader__particle book-page-loader__particle--5" />
+        <div className="book-page-loader__scene">
+          <div className="book-page-loader__book">
+            <div className="book-page-loader__cover book-page-loader__cover--back">
+              <span className="book-page-loader__foil" />
+            </div>
+            <div className="book-page-loader__page book-page-loader__page--left" />
+            <div className="book-page-loader__page book-page-loader__page--stack-c" />
+            <div className="book-page-loader__page book-page-loader__page--stack-b" />
+            <div className="book-page-loader__page book-page-loader__page--stack-a" />
+            <div className="book-page-loader__page book-page-loader__page--turn book-page-loader__page--turn-c" />
+            <div className="book-page-loader__page book-page-loader__page--turn book-page-loader__page--turn-b" />
+            <div className="book-page-loader__page book-page-loader__page--turn book-page-loader__page--turn-a" />
+            <div className="book-page-loader__light" />
+            <div className="book-page-loader__cover book-page-loader__cover--front">
+              <span className="book-page-loader__crest" />
+              <span className="book-page-loader__title-rule" />
+            </div>
+            <div className="book-page-loader__spine" />
+          </div>
         </div>
       </div>
       <p className="book-page-loader__message">{message}</p>

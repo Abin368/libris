@@ -29,8 +29,10 @@ export default function DiscoverCategoryPage() {
     {
       orderBy: category?.orderBy,
       rankBy: category?.rankBy,
+      categoryId: category?.id,
     },
   );
+  const showPublishedDates = category?.id === 'latest-releases';
 
   if (!accessToken) {
     return (
@@ -133,7 +135,11 @@ export default function DiscoverCategoryPage() {
           <>
             <div className="book-discovery-grid">
               {search.books.map((book) => (
-                <BookCard key={book.providerVolumeId} book={book} />
+                <BookCard
+                  key={book.providerVolumeId}
+                  book={book}
+                  showPublishedDate={showPublishedDates}
+                />
               ))}
             </div>
 

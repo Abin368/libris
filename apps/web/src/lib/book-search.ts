@@ -1,3 +1,4 @@
+import { filterAndRankLatestReleases } from '@/lib/latest-releases-quality';
 import type { BookSearchResponse, ProviderBook } from '@/lib/types';
 
 export function bookDedupeKey(book: ProviderBook): string {
@@ -82,7 +83,7 @@ export function mergeBookPages(
 
 export function flattenInfiniteSearchPages(
   pages: BookSearchResponse[] | undefined,
-  options?: { rankBy?: 'none' | 'popularity' },
+  options?: { rankBy?: 'none' | 'popularity' | 'newest' },
 ): ProviderBook[] {
   if (!pages || pages.length === 0) {
     return [];
@@ -96,6 +97,9 @@ export function flattenInfiniteSearchPages(
   }
   if (options?.rankBy === 'popularity') {
     return rankBooksByPopularity(books);
+  }
+  if (options?.rankBy === 'newest') {
+    return filterAndRankLatestReleases(books);
   }
   return books;
 }

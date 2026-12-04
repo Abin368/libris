@@ -7,6 +7,8 @@ import { BookCard } from '@/components/book-card';
 import { BookSection } from '@/components/book-section';
 import { LandingPage } from '@/components/landing/landing-page';
 import { SiteHeader } from '@/components/site-header';
+import { DiscoveryInteractionProvider } from '@/hooks/use-discovery-interaction';
+import { useDiscoveryShelves } from '@/hooks/use-discovery-shelves';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { api, ApiError } from '@/lib/api-client';
 import { classifySearchQuery } from '@/lib/isbn';
@@ -20,7 +22,11 @@ export default function HomePage() {
     return <LandingPage />;
   }
 
-  return <AuthenticatedHomePage />;
+  return (
+    <DiscoveryInteractionProvider>
+      <AuthenticatedHomePage />
+    </DiscoveryInteractionProvider>
+  );
 }
 
 function AuthenticatedHomePage() {
@@ -37,11 +43,7 @@ function AuthenticatedHomePage() {
   );
   const canSearch = searchClassification.displayQuery.length >= 2;
 
-  const discoveryQuery = useQuery({
-    queryKey: ['discovery', discoveryGenresQuery ?? 'default'],
-    queryFn: () => api.discovery(discoveryGenresQuery),
-    enabled: Boolean(accessToken),
-  });
+  const discoveryQuery = useDiscoveryShelves(discoveryGenresQuery);
 
   const searchQuery = useQuery({
     queryKey: ['search', searchClassification.apiQuery],
@@ -115,13 +117,20 @@ function AuthenticatedHomePage() {
       ) : null}
 
       <section className="space-y-6">
-        <div>
-          <h2 className="font-display text-4xl text-ink">Discover books</h2>
-          <p className="mt-2 text-base text-secondary">
-            Browse latest releases, popular titles ranked from Google Books
-            ratings, and genre shelves. Provider results stay outside your
-            catalog until you explicitly save a book.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="font-display text-4xl text-ink">Discover books</h2>
+            <p className="mt-2 text-base text-secondary">
+              Browse latest releases, popular titles ranked from Google Books
+              ratings, and genre shelves. Provider results stay outside your
+              catalog until you explicitly save a book.
+            </p>
+          </div>
+          {discoveryQuery.isRefreshing ? (
+            <p className="state-muted text-sm" role="status" aria-live="polite">
+              Refreshing shelves…
+            </p>
+          ) : null}
         </div>
 
         {discoveryQuery.isLoading ? (

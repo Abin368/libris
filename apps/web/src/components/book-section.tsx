@@ -41,7 +41,11 @@ export function BookSection({ section }: BookSectionProps) {
       ) : (
         <div className="book-discovery-grid">
           {section.books.map((book) => (
-            <BookCard key={book.providerVolumeId} book={book} />
+            <BookCard
+              key={book.providerVolumeId}
+              book={book}
+              showPublishedDate={section.id === 'latest-releases'}
+            />
           ))}
         </div>
       )}

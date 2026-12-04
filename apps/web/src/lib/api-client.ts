@@ -222,9 +222,40 @@ export const api = {
     });
   },
 
-  discovery(genres?: string) {
-    const query = genres ? `?genres=${encodeURIComponent(genres)}` : '';
-    return apiFetch<BookDiscoveryResponse>(`/api/books/discovery${query}`);
+  discovery(
+    genresOrOptions?:
+      | string
+      | {
+          genres?: string;
+          sessionSeed?: string;
+          rotation?: number;
+          excludeVolumeIds?: string[];
+        },
+  ) {
+    const options =
+      typeof genresOrOptions === 'string' || genresOrOptions === undefined
+        ? { genres: genresOrOptions }
+        : genresOrOptions;
+    const params = new URLSearchParams();
+    if (options.genres) {
+      params.set('genres', options.genres);
+    }
+    if (options.sessionSeed) {
+      params.set('sessionSeed', options.sessionSeed);
+    }
+    if (
+      typeof options.rotation === 'number' &&
+      Number.isFinite(options.rotation)
+    ) {
+      params.set('rotation', String(Math.max(0, Math.trunc(options.rotation))));
+    }
+    if (options.excludeVolumeIds && options.excludeVolumeIds.length > 0) {
+      params.set('excludeVolumeIds', options.excludeVolumeIds.join(','));
+    }
+    const query = params.toString();
+    return apiFetch<BookDiscoveryResponse>(
+      `/api/books/discovery${query ? `?${query}` : ''}`,
+    );
   },
 
   search(

@@ -6,11 +6,13 @@ import { useEffect, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { OverflowMenu } from '@/components/overflow-menu';
 import { ReportCoverIssueDialog } from '@/components/report-cover-issue-dialog';
+import { useDiscoveryInteraction } from '@/hooks/use-discovery-interaction';
 import {
   useLibraryProviderVolumeIdSet,
   useSaveProviderBookToLibrary,
 } from '@/hooks/use-library';
 import { ApiError } from '@/lib/api-client';
+import { formatReliablePublishedDate } from '@/lib/latest-releases-quality';
 import type { ProviderBook } from '@/lib/types';
 
 interface BookCardProps {
@@ -22,6 +24,11 @@ interface BookCardProps {
   showReportCover?: boolean;
   /** When false, hides the compact save-to-library control (library-owned cards). */
   showSaveAction?: boolean;
+  /**
+   * When true, shows a reliable provider publication date (Latest Releases).
+   * Never invents dates — missing/unusable provider values stay hidden.
+   */
+  showPublishedDate?: boolean;
 }
 
 function AddToLibraryIcon({ checked }: { checked: boolean }) {
@@ -68,12 +75,18 @@ export function BookCard({
   catalogBookId,
   showReportCover = true,
   showSaveAction = true,
+  showPublishedDate = false,
 }: BookCardProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [locallySaved, setLocallySaved] = useState(false);
   const saveMutation = useSaveProviderBookToLibrary();
   const libraryVolumes = useLibraryProviderVolumeIdSet();
+  const { beginCardInteraction, endCardInteraction } =
+    useDiscoveryInteraction();
+  const publishedLabel = showPublishedDate
+    ? formatReliablePublishedDate(book.publishedDate)
+    : null;
 
   const inLibrary =
     locallySaved ||
@@ -128,7 +141,14 @@ export function BookCard({
   }
 
   return (
-    <article className="group flex h-full min-w-0 flex-col">
+    <article
+      className="group flex h-full min-w-0 flex-col"
+      data-discovery-interactive="true"
+      onPointerEnter={beginCardInteraction}
+      onPointerLeave={endCardInteraction}
+      onFocusCapture={beginCardInteraction}
+      onBlurCapture={endCardInteraction}
+    >
       <div className="relative">
         <Link
           href={href}
@@ -205,6 +225,9 @@ export function BookCard({
             {book.title}
           </h3>
           <p className="mt-1 line-clamp-1 text-sm text-secondary">{authors}</p>
+          {publishedLabel ? (
+            <p className="mt-1 text-xs text-secondary/90">{publishedLabel}</p>
+          ) : null}
         </Link>
 
         <div className="mt-auto flex flex-col gap-1.5 pt-2">

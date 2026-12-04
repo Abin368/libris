@@ -62,6 +62,18 @@ vi.mock('@/stores/auth-store', () => ({
     selector({ accessToken: 'token' }),
 }));
 
+vi.mock('@/lib/discovery-session', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/lib/discovery-session')>(
+      '@/lib/discovery-session',
+    );
+  return {
+    ...actual,
+    getOrCreateDiscoverySession: () => ({ seed: 'test-seed', rotation: 0 }),
+    discoverySessionStartOffset: () => 0,
+  };
+});
+
 function book(id: string): ProviderBook {
   return {
     providerVolumeId: id,

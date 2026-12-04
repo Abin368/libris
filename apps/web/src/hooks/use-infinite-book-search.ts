@@ -14,11 +14,19 @@ import {
   type DiscoveryOrderBy,
   type DiscoveryRankBy,
 } from '@/lib/discovery-categories';
+import {
+  discoverySessionStartOffset,
+  getOrCreateDiscoverySession,
+} from '@/lib/discovery-session';
 import { useAuthStore } from '@/stores/auth-store';
 
 export type InfiniteBookSearchOptions = {
   orderBy?: DiscoveryOrderBy;
   rankBy?: DiscoveryRankBy;
+  /** Stable category id used for session-based startIndex variety. */
+  categoryId?: string;
+  /** When false, skip session startIndex offset (default true for rotatable shelves). */
+  rotateSessionWindow?: boolean;
 };
 
 export const bookSearchKeys = {
@@ -28,8 +36,19 @@ export const bookSearchKeys = {
     pageSize: number,
     orderBy: DiscoveryOrderBy | 'default' = 'default',
     rankBy: DiscoveryRankBy | 'none' = 'none',
+    sessionSeed = 'default',
+    startOffset = 0,
   ) =>
-    [...bookSearchKeys.all, 'infinite', q, pageSize, orderBy, rankBy] as const,
+    [
+      ...bookSearchKeys.all,
+      'infinite',
+      q,
+      pageSize,
+      orderBy,
+      rankBy,
+      sessionSeed,
+      startOffset,
+    ] as const,
 };
 
 export function useInfiniteBookSearch(
@@ -47,6 +66,12 @@ export function useInfiniteBookSearch(
   const orderBy = options.orderBy;
   const rankBy = options.rankBy ?? 'none';
   const fetchLockRef = useRef(false);
+  const session = getOrCreateDiscoverySession();
+  const rotateWindow = options.rotateSessionWindow !== false;
+  const startOffset =
+    rotateWindow && options.categoryId
+      ? discoverySessionStartOffset(session.seed, options.categoryId)
+      : 0;
 
   const result = useInfiniteQuery({
     queryKey: bookSearchKeys.infinite(
@@ -54,9 +79,11 @@ export function useInfiniteBookSearch(
       clampedPageSize,
       orderBy ?? 'default',
       rankBy,
+      session.seed,
+      startOffset,
     ),
     enabled,
-    initialPageParam: 0,
+    initialPageParam: startOffset,
     queryFn: ({ pageParam }) =>
       api.search(trimmed, pageParam, clampedPageSize, {
         orderBy,
@@ -70,7 +97,12 @@ export function useInfiniteBookSearch(
   const books = useMemo(
     () =>
       flattenInfiniteSearchPages(result.data?.pages, {
-        rankBy: rankBy === 'popularity' ? 'popularity' : 'none',
+        rankBy:
+          rankBy === 'popularity'
+            ? 'popularity'
+            : rankBy === 'newest'
+              ? 'newest'
+              : 'none',
       }),
     [result.data?.pages, rankBy],
   );

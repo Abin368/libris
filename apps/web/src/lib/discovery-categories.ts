@@ -4,7 +4,7 @@
  * Queries must stay aligned with backend DEFAULT_DISCOVERY_SECTIONS.
  */
 export type DiscoveryOrderBy = 'relevance' | 'newest';
-export type DiscoveryRankBy = 'none' | 'popularity';
+export type DiscoveryRankBy = 'none' | 'popularity' | 'newest';
 
 export interface DiscoveryCategory {
   /** Stable section id from the discovery API. */
@@ -41,8 +41,9 @@ export const DISCOVERY_CATEGORIES: readonly DiscoveryCategory[] = [
       'new releases',
     ],
     orderBy: 'newest',
+    rankBy: 'newest',
     description:
-      'Recently published fiction from Google Books (orderBy=newest). Volumes without a usable publication date are shown later and are not labelled as new releases.',
+      'Reader-facing recent titles from Google Books (orderBy=newest), ranked by reliable publication dates when available. Google Books is not a complete global new-release feed — academic and catalogue records are filtered when possible. Volumes without a usable publication date are not labelled as new releases.',
   },
   {
     id: 'popular-books',

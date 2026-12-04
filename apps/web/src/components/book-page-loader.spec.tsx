@@ -30,6 +30,25 @@ describe('BookPageLoader', () => {
     expect(stage?.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('renders the cinematic closed-to-open book structure', () => {
+    const { container } = render(<BookPageLoader />);
+
+    expect(
+      container.querySelector('.book-page-loader__cover--front'),
+    ).toBeTruthy();
+    expect(
+      container.querySelector('.book-page-loader__cover--back'),
+    ).toBeTruthy();
+    expect(container.querySelector('.book-page-loader__crest')).toBeTruthy();
+    expect(container.querySelector('.book-page-loader__light')).toBeTruthy();
+    expect(
+      container.querySelectorAll('.book-page-loader__page--turn'),
+    ).toHaveLength(3);
+    expect(
+      container.querySelectorAll('.book-page-loader__particle'),
+    ).toHaveLength(5);
+  });
+
   it('applies compact sizing without changing the accessible message', () => {
     const { container } = render(
       <BookPageLoader
@@ -59,7 +78,7 @@ describe('BookPageLoader', () => {
     );
   });
 
-  it('pauses the page-turn animation when scrolled out of view', async () => {
+  it('pauses the cinematic animation when scrolled out of view', async () => {
     let observerCallback:
       | ((entries: IntersectionObserverEntry[]) => void)
       | null = null;
@@ -84,7 +103,6 @@ describe('BookPageLoader', () => {
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
 
     const { container } = render(<BookPageLoader />);
-    // After mount effects, the flip is allowed while the loader is on screen.
     expect(
       container.querySelector('.book-page-loader')?.getAttribute(
         'data-animating',
@@ -115,5 +133,16 @@ describe('BookPageLoader', () => {
     );
     expect(html).toContain('data-animating="false"');
     expect(html).toContain('Opening your bookshelf...');
+    expect(html).toContain('book-page-loader__cover--front');
+  });
+
+  it('keeps reduced-motion styling hooks for a static open book', () => {
+    const { container } = render(<BookPageLoader />);
+    // Decorative stage remains; CSS media query forces the open illuminated state.
+    expect(container.querySelector('.book-page-loader__glow')).toBeTruthy();
+    expect(
+      container.querySelector('.book-page-loader__cover--front'),
+    ).toBeTruthy();
+    expect(container.querySelector('.book-page-loader__page--left')).toBeTruthy();
   });
 });

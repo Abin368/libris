@@ -99,9 +99,29 @@ describe('BookCard', () => {
     ).toBeTruthy();
   });
 
-  it('omits publication dates from discovery cards', () => {
+  it('omits publication dates from discovery cards by default', () => {
     render(<BookCard book={sampleBook} />);
     expect(screen.queryByText('1969')).toBeNull();
+  });
+
+  it('shows a reliable publication date for Latest Releases when requested', () => {
+    render(
+      <BookCard
+        book={{ ...sampleBook, publishedDate: '2025-06-18' }}
+        showPublishedDate
+      />,
+    );
+    expect(screen.getByText('2025-06')).toBeTruthy();
+  });
+
+  it('never invents a publication date when provider data is unusable', () => {
+    render(
+      <BookCard
+        book={{ ...sampleBook, publishedDate: 'soon' }}
+        showPublishedDate
+      />,
+    );
+    expect(screen.queryByText('soon')).toBeNull();
   });
 
   it('shows compact add-to-library icon for unsaved books', () => {

@@ -9,6 +9,8 @@ import {
 describe('discovery categories', () => {
   it('resolves featured shelves and genre slugs', () => {
     expect(resolveDiscoveryCategory('latest-releases')?.orderBy).toBe('newest');
+    expect(resolveDiscoveryCategory('latest-releases')?.rankBy).toBe('newest');
+    expect(resolveDiscoveryCategory('latest-releases')?.query).toBe('fiction');
     expect(resolveDiscoveryCategory('popular')?.rankBy).toBe('popularity');
     expect(resolveDiscoveryCategory('mystery')?.id).toBe('mystery-thriller');
     expect(resolveDiscoveryCategory('mystery')?.orderBy).toBe('newest');

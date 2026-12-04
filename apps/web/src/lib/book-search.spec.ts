@@ -52,6 +52,43 @@ describe('book search pagination helpers', () => {
     ).toEqual(['1', '2', '3']);
   });
 
+  it('filters and ranks newest pages for Latest Releases independently of popularity', () => {
+    const pages: BookSearchResponse[] = [
+      {
+        totalItems: 3,
+        books: [
+          book('academic', 'Journal of Studies', {
+            categories: ['Education'],
+            publishedDate: '2025-12-01',
+            coverImageUrl: 'https://books.google.com/a.jpg',
+          }),
+          book('fresh', 'Fresh Novel', {
+            categories: ['Fiction'],
+            publishedDate: '2025-11-01',
+            coverImageUrl: 'https://books.google.com/f.jpg',
+          }),
+          book('popular-old', 'Popular Old', {
+            categories: ['Fiction'],
+            publishedDate: '2012-01-01',
+            coverImageUrl: 'https://books.google.com/p.jpg',
+            averageRating: 5,
+            ratingsCount: 9999,
+          }),
+        ],
+      },
+    ];
+    expect(
+      flattenInfiniteSearchPages(pages, { rankBy: 'newest' }).map(
+        (item) => item.providerVolumeId,
+      ),
+    ).toEqual(['fresh']);
+    expect(
+      flattenInfiniteSearchPages(pages, { rankBy: 'popularity' }).map(
+        (item) => item.providerVolumeId,
+      ),
+    ).toEqual(['popular-old', 'academic', 'fresh']);
+  });
+
   it('ranks flattened pages by Google rating signals when requested', () => {
     const pages: BookSearchResponse[] = [
       {

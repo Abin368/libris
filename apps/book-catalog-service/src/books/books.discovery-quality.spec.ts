@@ -1,14 +1,21 @@
 import {
   compareByPopularity,
   dedupeBooks,
+  discoveryRotationOffset,
   excludeBooksSeenEarlier,
+  formatReliablePublishedDate,
+  isCatalogueOrAcademicRecord,
   isDisplayableBook,
+  isReaderFacingBook,
   parsePublishedDate,
   popularityScore,
+  prepareNewestCandidates,
   rankNewestBooks,
   rankPopularBooks,
   rememberBooks,
+  rememberVolumeIds,
   selectDiscoveryBooks,
+  takeRotatedWindow,
 } from './books.discovery-quality.js';
 
 const book = (
@@ -24,6 +31,9 @@ const book = (
   isbn13: null,
   averageRating: null,
   ratingsCount: null,
+  categories: ['Fiction'],
+  description: null,
+  publisher: null,
   ...overrides,
 });
 
@@ -58,6 +68,8 @@ describe('books.discovery-quality', () => {
       expect(parsePublishedDate('soon')).toBeNull();
       expect(parsePublishedDate('2024-13-01')).toBeNull();
       expect(parsePublishedDate('2024-02-31')).toBeNull();
+      expect(formatReliablePublishedDate(null)).toBeNull();
+      expect(formatReliablePublishedDate('2024-06-15')).toBe('2024-06');
     });
   });
 
@@ -113,18 +125,22 @@ describe('books.discovery-quality', () => {
       ).toEqual(['high', 'low', 'missing']);
     });
 
-    it('keeps dated newest books ahead of undated ones', () => {
-      const dated = book({
-        providerVolumeId: 'dated',
-        publishedDate: '2025-01-01',
+    it('keeps dated newest books ahead of undated ones and sorts by date', () => {
+      const older = book({
+        providerVolumeId: 'older',
+        publishedDate: '2024-01-01',
+      });
+      const newer = book({
+        providerVolumeId: 'newer',
+        publishedDate: '2025-06-01',
       });
       const undated = book({
         providerVolumeId: 'undated',
         publishedDate: null,
       });
       expect(
-        rankNewestBooks([undated, dated]).map((row) => row.providerVolumeId),
-      ).toEqual(['dated', 'undated']);
+        rankNewestBooks([undated, older, newer]).map((row) => row.providerVolumeId),
+      ).toEqual(['newer', 'older', 'undated']);
     });
 
     it('selects displayable ranked books and excludes earlier shelves', () => {
@@ -161,33 +177,163 @@ describe('books.discovery-quality', () => {
       ).toEqual(['other']);
     });
 
-    it('fills newest shelves with title+author books when covers are scarce', () => {
+    it('filters catalogue or academic newest records and prefers recent fiction', () => {
+      const now = Date.UTC(2026, 0, 1);
+      const academic = book({
+        providerVolumeId: 'academic',
+        title: 'Journal of Modern Studies',
+        categories: ['Education'],
+        publishedDate: '2025-12-01',
+      });
+      const oldFiction = book({
+        providerVolumeId: 'old',
+        title: 'Classic Tale',
+        categories: ['Fiction'],
+        publishedDate: '2010-01-01',
+      });
+      const recentFiction = book({
+        providerVolumeId: 'fresh',
+        title: 'Fresh Novel',
+        categories: ['Fiction / Fantasy'],
+        publishedDate: '2025-11-01',
+      });
+
+      expect(isCatalogueOrAcademicRecord(academic)).toBe(true);
+      expect(isReaderFacingBook(recentFiction)).toBe(true);
+
+      const ranked = prepareNewestCandidates(
+        [academic, oldFiction, recentFiction],
+        now,
+      );
+      expect(ranked.map((row) => row.providerVolumeId)).toEqual(['fresh']);
+    });
+
+    it('broadens newest selection carefully when preferred recent pool is thin', () => {
       const selected = selectDiscoveryBooks(
         [
           book({
-            providerVolumeId: 'covered',
-            title: 'Covered Book',
-            publishedDate: '2025-02-01',
+            providerVolumeId: 'covered-old-reader',
+            title: 'Older Fantasy',
+            categories: ['Fantasy'],
+            publishedDate: '2018-01-01',
             coverImageUrl: 'https://books.google.com/c.jpg',
           }),
           book({
-            providerVolumeId: 'bare',
-            title: 'Bare Book',
+            providerVolumeId: 'bare-recent',
+            title: 'Bare Recent',
+            categories: ['Fiction'],
             publishedDate: '2025-01-01',
             coverImageUrl: null,
           }),
-          book({
-            providerVolumeId: 'undated-bare',
-            title: 'Undated Bare',
-            publishedDate: null,
-            coverImageUrl: null,
-          }),
         ],
-        { limit: 2, ranking: 'newest' },
+        { limit: 2, ranking: 'newest', sectionId: 'latest-releases' },
       );
+      // Prefer covered reader-facing over bare recent when preferred window is empty.
       expect(selected.map((row) => row.providerVolumeId)).toEqual([
-        'covered',
-        'bare',
+        'covered-old-reader',
+      ]);
+    });
+
+    it('rotates newest shelves deterministically by session seed', () => {
+      const pool = Array.from({ length: 12 }, (_, index) =>
+        book({
+          providerVolumeId: `vol-${index}`,
+          title: `Title ${index}`,
+          publishedDate: `2025-${String((index % 9) + 1).padStart(2, '0')}-01`,
+          categories: ['Fiction'],
+        }),
+      );
+
+      const first = selectDiscoveryBooks(pool, {
+        limit: 4,
+        ranking: 'newest',
+        sessionSeed: 'seed-a',
+        rotation: 0,
+        sectionId: 'latest-releases',
+      });
+      const second = selectDiscoveryBooks(pool, {
+        limit: 4,
+        ranking: 'newest',
+        sessionSeed: 'seed-b',
+        rotation: 0,
+        sectionId: 'latest-releases',
+      });
+      const rotated = selectDiscoveryBooks(pool, {
+        limit: 4,
+        ranking: 'newest',
+        sessionSeed: 'seed-a',
+        rotation: 3,
+        sectionId: 'latest-releases',
+      });
+
+      expect(first).toHaveLength(4);
+      expect(second).toHaveLength(4);
+      expect(
+        first.map((row) => row.providerVolumeId).join(','),
+      ).not.toEqual(second.map((row) => row.providerVolumeId).join(','));
+      expect(
+        first.map((row) => row.providerVolumeId).join(','),
+      ).not.toEqual(rotated.map((row) => row.providerVolumeId).join(','));
+
+      const offset = discoveryRotationOffset(
+        12,
+        4,
+        'seed-a',
+        0,
+        'latest-releases',
+      );
+      expect(takeRotatedWindow(pool, 4, offset)).toHaveLength(4);
+    });
+
+    it('excludes recently shown volume ids before shelf assembly helpers', () => {
+      const seen = new Set<string>();
+      rememberVolumeIds(seen, ['recent-1', 'recent-2']);
+      expect(
+        excludeBooksSeenEarlier(
+          [
+            book({ providerVolumeId: 'recent-1' }),
+            book({ providerVolumeId: 'fresh' }),
+          ],
+          seen,
+        ).map((row) => row.providerVolumeId),
+      ).toEqual(['fresh']);
+    });
+
+    it('keeps popularity ranking independent of newest quality filters', () => {
+      const academicPopular = book({
+        providerVolumeId: 'academic-popular',
+        title: 'Journal of Popular Computing',
+        categories: ['Computers'],
+        averageRating: 5,
+        ratingsCount: 9000,
+        publishedDate: '2025-01-01',
+      });
+      const mildFiction = book({
+        providerVolumeId: 'mild-fiction',
+        title: 'Quiet Story',
+        categories: ['Fiction'],
+        averageRating: 4,
+        ratingsCount: 10,
+        publishedDate: '2025-01-01',
+      });
+
+      const popular = selectDiscoveryBooks([academicPopular, mildFiction], {
+        limit: 2,
+        ranking: 'popularity',
+        sectionId: 'popular-books',
+      });
+      expect(popular.map((row) => row.providerVolumeId)).toEqual([
+        'academic-popular',
+        'mild-fiction',
+      ]);
+
+      const newest = selectDiscoveryBooks([academicPopular, mildFiction], {
+        limit: 2,
+        ranking: 'newest',
+        sectionId: 'latest-releases',
+      });
+      expect(newest.map((row) => row.providerVolumeId)).toEqual([
+        'mild-fiction',
       ]);
     });
   });

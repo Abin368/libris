@@ -27,11 +27,15 @@ import {
 import {
   excludeBooksSeenEarlier,
   rememberBooks,
+  rememberVolumeIds,
   selectDiscoveryBooks,
 } from './books.discovery-quality.js';
 import { rethrowAsGoogleBooksHttpException } from './books.errors.js';
 import { assertCoverImageUrl } from './cover-image-url.js';
-import type { DiscoveryBooksQuery } from './dto/discovery-books.dto.js';
+import {
+  parseExcludeVolumeIds,
+  type DiscoveryBooksQuery,
+} from './dto/discovery-books.dto.js';
 import {
   type BookDiscoveryResponse,
   type BookImportResponse,
@@ -123,7 +127,11 @@ const isUniqueConstraintViolation = (error: unknown): boolean =>
 @Injectable()
 export class BooksService {
   private readonly logger = new Logger(BooksService.name);
-  private readonly discoveryCache: TtlCache<BookDiscoveryResponse>;
+  /**
+   * Caches provider candidate pages (pre-rotation) so session/rotation changes
+   * can reshuffle shelves without another Google Books fan-out.
+   */
+  private readonly discoveryCache: TtlCache<DiscoverySectionLoadResult[]>;
 
   constructor(
     @Inject(GoogleBooksService)
@@ -163,8 +171,8 @@ export class BooksService {
   /**
    * Returns curated discovery sections. Never persists. Individual section
    * failures become `status: 'unavailable'` without failing the whole response.
-   * Successful responses are cached in-process to avoid repeated Google Books
-   * fan-out on the homepage hot path.
+   * Provider candidate pages are cached in-process; sessionSeed/rotation only
+   * reshuffle the assembled shelves so homepage refreshes stay cheap.
    */
   async discovery(
     query: DiscoveryBooksQuery,
@@ -174,31 +182,33 @@ export class BooksService {
       sections.length === 0
         ? 'empty'
         : sections.map((section) => section.id).join(',');
-    const cached = this.discoveryCache.get(cacheKey);
-    if (cached) {
-      return cached;
+    let loaded = this.discoveryCache.get(cacheKey);
+    if (!loaded) {
+      loaded = await mapWithConcurrency(
+        sections,
+        DISCOVERY_FETCH_CONCURRENCY,
+        (section) => this.loadDiscoverySection(section),
+      );
+      // Only cache when at least one shelf has candidates — avoid locking in
+      // empty ok sections after a sparse Google response.
+      if (
+        loaded.some(
+          (section) => section.status === 'ok' && section.candidates.length > 0,
+        )
+      ) {
+        this.discoveryCache.set(cacheKey, loaded);
+      }
     }
 
-    const loaded = await mapWithConcurrency(
-      sections,
-      DISCOVERY_FETCH_CONCURRENCY,
-      (section) => this.loadDiscoverySection(section),
-    );
-    const response = {
-      // Exclude earlier-shelf books before truncating so overlapping newest
-      // queries (e.g. Latest + New Fiction) still fill later shelves.
-      sections: this.assembleDiscoverySections(loaded),
+    return {
+      // Exclude earlier-shelf / recently-shown books before truncating so
+      // overlapping newest queries still fill later shelves.
+      sections: this.assembleDiscoverySections(loaded, {
+        sessionSeed: query.sessionSeed,
+        rotation: query.rotation,
+        excludeVolumeIds: parseExcludeVolumeIds(query.excludeVolumeIds),
+      }),
     };
-    // Only cache when at least one shelf has books — avoid locking in empty
-    // ok sections after a sparse Google response.
-    if (
-      response.sections.some(
-        (section) => section.status === 'ok' && section.books.length > 0,
-      )
-    ) {
-      this.discoveryCache.set(cacheKey, response);
-    }
-    return response;
   }
 
   /**
@@ -571,13 +581,21 @@ export class BooksService {
 
   /**
    * Prefer unique covers across shelves: Latest Releases wins, then Popular
-   * Books, then genre shelves. Drop already-seen candidates before ranking so
-   * later shelves can fill from the rest of the provider page.
+   * Books, then genre shelves. Drop already-seen / recently-shown candidates
+   * before ranking so later shelves can fill from the rest of the provider page.
+   * Session seed + rotation pick a deterministic window into the ranked pool.
    */
   private assembleDiscoverySections(
     sections: DiscoverySectionLoadResult[],
+    options: {
+      sessionSeed?: string;
+      rotation?: number;
+      excludeVolumeIds?: string[];
+    } = {},
   ): DiscoverySectionResponse[] {
-    const seen = new Set<string>();
+    const crossShelfSeen = new Set<string>();
+    const recentlyShown = new Set<string>();
+    rememberVolumeIds(recentlyShown, options.excludeVolumeIds ?? []);
     return sections.map((section) => {
       if (section.status !== 'ok') {
         return {
@@ -587,12 +605,34 @@ export class BooksService {
           books: [],
         };
       }
-      const remaining = excludeBooksSeenEarlier(section.candidates, seen);
-      const books = selectDiscoveryBooks(remaining, {
+      // Always honour earlier-shelf dedupe. Recently-shown exclusions are
+      // best-effort — if they would leave the shelf empty, fall back.
+      const withoutEarlier = excludeBooksSeenEarlier(
+        section.candidates,
+        crossShelfSeen,
+      );
+      const withoutRecent = excludeBooksSeenEarlier(
+        withoutEarlier,
+        recentlyShown,
+      );
+      const preferred = selectDiscoveryBooks(withoutRecent, {
         limit: DISCOVERY_SECTION_LIMIT,
         ranking: section.ranking,
+        sessionSeed: options.sessionSeed,
+        rotation: options.rotation,
+        sectionId: section.id,
       });
-      rememberBooks(seen, books);
+      const books =
+        preferred.length > 0
+          ? preferred
+          : selectDiscoveryBooks(withoutEarlier, {
+              limit: DISCOVERY_SECTION_LIMIT,
+              ranking: section.ranking,
+              sessionSeed: options.sessionSeed,
+              rotation: options.rotation,
+              sectionId: section.id,
+            });
+      rememberBooks(crossShelfSeen, books);
       return {
         id: section.id,
         title: section.title,
