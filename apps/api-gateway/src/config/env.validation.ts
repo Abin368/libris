@@ -38,6 +38,14 @@ export interface EnvironmentVariables {
   AUTH_RATE_LIMIT_REGISTER_WINDOW_MS: number;
   AUTH_RATE_LIMIT_REFRESH_LIMIT: number;
   AUTH_RATE_LIMIT_REFRESH_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_LIMIT: number;
+  AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_LIMIT: number;
+  AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_LIMIT: number;
+  AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS: number;
+  AUTH_RATE_LIMIT_OAUTH_START_LIMIT: number;
+  AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS: number;
   AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'open' | 'closed';
   TRUSTED_PROXIES: string;
 }
@@ -139,13 +147,26 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .max(60_000)
     .default(5000),
 
-  // Defaults: 10 logins / 15 min, 5 registrations / hour, 60 refreshes / 15 min.
+  // Defaults: 10 logins / 15 min, 5 registrations / hour, 60 refreshes / 15 min,
+  // 5 password-reset requests / hour, 20 verifies / 15 min, 10 completes / 15 min.
   AUTH_RATE_LIMIT_LOGIN_LIMIT: rateLimit(10),
   AUTH_RATE_LIMIT_LOGIN_WINDOW_MS: rateLimitWindowMs(900_000),
   AUTH_RATE_LIMIT_REGISTER_LIMIT: rateLimit(5),
   AUTH_RATE_LIMIT_REGISTER_WINDOW_MS: rateLimitWindowMs(3_600_000),
   AUTH_RATE_LIMIT_REFRESH_LIMIT: rateLimit(60),
   AUTH_RATE_LIMIT_REFRESH_WINDOW_MS: rateLimitWindowMs(900_000),
+  AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_LIMIT: rateLimit(5),
+  AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_WINDOW_MS:
+    rateLimitWindowMs(3_600_000),
+  AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_LIMIT: rateLimit(20),
+  AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_WINDOW_MS: rateLimitWindowMs(900_000),
+  AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_LIMIT: rateLimit(10),
+  AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS:
+    rateLimitWindowMs(900_000),
+  // Google OAuth start: same ballpark as login so legitimate retries work,
+  // while flooding oauth_states is bounded.
+  AUTH_RATE_LIMIT_OAUTH_START_LIMIT: rateLimit(10),
+  AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS: rateLimitWindowMs(900_000),
   // What to do when the rate-limit store itself fails: `closed` answers 503,
   // `open` lets the request through unlimited.
   AUTH_RATE_LIMIT_STORE_FAILURE_MODE: Joi.string()

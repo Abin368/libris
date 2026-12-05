@@ -9,6 +9,8 @@
     "dev": "turbo run dev --concurrency=12",
     "dev:infra": "docker compose --env-file .env -f infrastructure/docker/docker-compose.yml up -d",
     "dev:all": "pnpm dev:infra && pnpm dev",
+    "build:apps": "turbo run build --concurrency=2",
+    "start:all": "pnpm dev:infra && turbo run start:prod --concurrency=12",
     "test": "turbo run test"
   },
   "keywords": [],

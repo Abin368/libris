@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 
+import { GoogleSignInButton } from '@/components/auth/google-sign-in-button';
+import { PasswordField } from '@/components/auth/password-field';
 import { ApiError } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -45,7 +47,17 @@ export default function LoginPage() {
           Continue to your discovery shelves.
         </p>
 
-        <form onSubmit={onSubmit} className="mt-8 space-y-5">
+        <div className="mt-8">
+          <GoogleSignInButton />
+        </div>
+
+        <div className="my-6 flex items-center gap-3 text-sm text-muted">
+          <div className="h-px flex-1 bg-border" />
+          <span>or</span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+
+        <form onSubmit={onSubmit} className="space-y-5">
           <label className="block space-y-2 text-base">
             <span className="font-medium text-ink">Email</span>
             <input
@@ -57,17 +69,21 @@ export default function LoginPage() {
               className="input-field"
             />
           </label>
-          <label className="block space-y-2 text-base">
-            <span className="font-medium text-ink">Password</span>
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="input-field"
-            />
-          </label>
+          <PasswordField
+            label="Password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <div className="flex justify-end">
+            <Link
+              href="/forgot-password"
+              className="text-sm font-medium text-accent underline underline-offset-2 hover:text-accent-hover"
+            >
+              Forgot password?
+            </Link>
+          </div>
           {error ? <p className="text-base text-red-300">{error}</p> : null}
           <button type="submit" disabled={pending} className="btn-primary w-full">
             {pending ? 'Signing in…' : 'Sign in'}

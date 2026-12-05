@@ -1,25 +1,22 @@
 import {
-  ConflictException,
   Inject,
   Injectable,
-  InternalServerErrorException,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 
-import { Prisma, UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessTokenService } from './access-token.service.js';
 import { AuthSettings } from './auth-settings.js';
 import type { LoginDto } from './dto/login.dto.js';
-import type { RegisterDto } from './dto/register.dto.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import type { UserRole as AccessUserRole } from './user-role.js';
 
 /**
- * Credentials produced by register, login and refresh. `refreshToken` is the
- * raw opaque value and must only ever be delivered through the HttpOnly cookie.
+ * Credentials produced by register-verify, login and refresh. `refreshToken`
+ * is the raw opaque value and must only ever be delivered through the HttpOnly
+ * cookie.
  */
 export interface AuthSession {
   accessToken: string;
@@ -34,13 +31,8 @@ export interface AuthSession {
   };
 }
 
-const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists';
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
 const INVALID_REFRESH_MESSAGE = 'Invalid or expired refresh token';
-
-const isUniqueConstraintViolation = (error: unknown): boolean =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === 'P2002';
 
 @Injectable()
 export class AuthService {
@@ -55,60 +47,6 @@ export class AuthService {
     private readonly refreshTokens: RefreshTokenService,
     @Inject(AuthSettings) private readonly settings: AuthSettings,
   ) {}
-
-  /**
-   * Registers a user and immediately issues a session so the client does not
-   * need a second Argon2 verify via login. `email` is expected to be already
-   * normalized by the request validation (trimmed + lower-cased).
-   */
-  async register({ email, password }: RegisterDto): Promise<AuthSession> {
-    const existing = await this.prisma.user.findUnique({
-      where: { email },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new ConflictException(EMAIL_TAKEN_MESSAGE);
-    }
-
-    const passwordHash = await this.passwords.hash(password);
-
-    let user: { id: string; role: AccessUserRole };
-    try {
-      // `select` keeps passwordHash from ever leaving the persistence layer.
-      // Role is never taken from the request; new accounts are always USER.
-      user = await this.prisma.user.create({
-        data: { email, passwordHash, role: UserRole.USER },
-        select: { id: true, role: true },
-      });
-    } catch (error) {
-      // A concurrent request may have registered the same email between the
-      // lookup above and this insert; the unique index is the source of truth.
-      if (isUniqueConstraintViolation(error)) {
-        throw new ConflictException(EMAIL_TAKEN_MESSAGE);
-      }
-
-      // Log only the error type: persistence errors may embed query details.
-      this.logger.error(
-        `User creation failed (${error instanceof Error ? error.name : 'unknown error'})`,
-      );
-      throw new InternalServerErrorException('Registration failed');
-    }
-
-    const refresh = this.refreshTokens.generate();
-    const familyId = this.refreshTokens.generateFamilyId();
-    const expiresAt = this.newRefreshExpiry();
-    await this.prisma.refreshSession.create({
-      data: {
-        userId: user.id,
-        familyId,
-        tokenHash: refresh.tokenHash,
-        expiresAt,
-      },
-      select: { id: true },
-    });
-
-    return this.buildSession(user.id, user.role, refresh.token, expiresAt);
-  }
 
   /**
    * Authenticates by email + password. `email` is expected to be already

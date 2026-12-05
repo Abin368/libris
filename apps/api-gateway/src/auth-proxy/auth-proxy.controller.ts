@@ -35,8 +35,8 @@ export interface ProxiedReply {
  * mapped to a fixed auth-service path, so nothing outside this list is ever
  * proxied and no client-supplied path reaches the upstream URL.
  *
- * The guard limits only handlers marked `@AuthRateLimit(...)`; logout and me
- * are deliberately left unmarked so they stay available.
+ * The guard limits only handlers marked `@AuthRateLimit(...)`; logout, me and
+ * OAuth callback are deliberately left unmarked so they stay available.
  */
 @Controller('api/auth')
 @UseGuards(AuthRateLimitGuard)
@@ -49,6 +49,18 @@ export class AuthProxyController {
   @AuthRateLimit('register')
   register(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
     return this.forward('/auth/register', req, reply);
+  }
+
+  @Post('register/resend')
+  @AuthRateLimit('register')
+  registerResend(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
+    return this.forward('/auth/register/resend', req, reply);
+  }
+
+  @Post('register/verify')
+  @AuthRateLimit('passwordResetVerify')
+  registerVerify(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
+    return this.forward('/auth/register/verify', req, reply);
   }
 
   @Post('login')
@@ -71,6 +83,62 @@ export class AuthProxyController {
   @Get('me')
   me(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
     return this.forward('/auth/me', req, reply);
+  }
+
+  @Post('password-reset/request')
+  @AuthRateLimit('passwordResetRequest')
+  passwordResetRequest(
+    @Req() req: ProxiedRequest,
+    @Res() reply: ProxiedReply,
+  ) {
+    return this.forward('/auth/password-reset/request', req, reply);
+  }
+
+  @Post('password-reset/resend')
+  @AuthRateLimit('passwordResetRequest')
+  passwordResetResend(
+    @Req() req: ProxiedRequest,
+    @Res() reply: ProxiedReply,
+  ) {
+    return this.forward('/auth/password-reset/resend', req, reply);
+  }
+
+  @Post('password-reset/verify')
+  @AuthRateLimit('passwordResetVerify')
+  passwordResetVerify(
+    @Req() req: ProxiedRequest,
+    @Res() reply: ProxiedReply,
+  ) {
+    return this.forward('/auth/password-reset/verify', req, reply);
+  }
+
+  @Post('password-reset/complete')
+  @AuthRateLimit('passwordResetComplete')
+  passwordResetComplete(
+    @Req() req: ProxiedRequest,
+    @Res() reply: ProxiedReply,
+  ) {
+    return this.forward('/auth/password-reset/complete', req, reply);
+  }
+
+  @Get('oauth/google/start')
+  @AuthRateLimit('oauthStart')
+  oauthGoogleStart(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
+    return this.forward('/auth/oauth/google/start', req, reply);
+  }
+
+  @Get('oauth/google/callback')
+  oauthGoogleCallback(
+    @Req() req: ProxiedRequest,
+    @Res() reply: ProxiedReply,
+  ) {
+    return this.forward('/auth/oauth/google/callback', req, reply);
+  }
+
+  @Post('oauth/google/link')
+  @AuthRateLimit('login')
+  oauthGoogleLink(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
+    return this.forward('/auth/oauth/google/link', req, reply);
   }
 
   // `@Res()` without passthrough: Nest would otherwise replace the upstream

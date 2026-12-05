@@ -31,6 +31,30 @@ export class AuthSettings {
   readonly refreshCookieName = 'refresh_token';
   readonly refreshCookieOptions: RefreshCookieOptions;
 
+  readonly otpHashPepper: string;
+  readonly passwordResetOtpTtlSeconds: number;
+  readonly passwordResetResendCooldownSeconds: number;
+  readonly passwordResetMaxAttempts: number;
+  readonly passwordResetTokenTtlSeconds: number;
+  readonly passwordResetMaxRequestsPerEmail: number;
+  readonly passwordResetMaxRequestsPerIp: number;
+  readonly passwordResetRequestWindowSeconds: number;
+
+  readonly emailProvider: 'console' | 'resend';
+  readonly emailFrom: string;
+  readonly resendApiKey: string;
+
+  readonly googleOAuthClientId: string;
+  readonly googleOAuthClientSecret: string;
+  readonly googleOAuthCallbackUrl: string;
+  readonly oauthFrontendBaseUrl: string;
+  readonly oauthAllowedReturnOrigins: readonly string[];
+  readonly oauthStateTtlSeconds: number;
+  readonly oauthLinkChallengeTtlSeconds: number;
+  readonly oauthStartMaxRequestsPerIp: number;
+  readonly oauthStartRequestWindowSeconds: number;
+  readonly googleOAuthEnabled: boolean;
+
   constructor(
     @Inject(ConfigService)
     config: ConfigService<EnvironmentVariables, true>,
@@ -61,5 +85,76 @@ export class AuthSettings {
       sameSite: 'strict',
       path: config.get('REFRESH_COOKIE_PATH', { infer: true }),
     };
+
+    this.otpHashPepper = config.get('OTP_HASH_PEPPER', { infer: true });
+    this.passwordResetOtpTtlSeconds = config.get(
+      'PASSWORD_RESET_OTP_TTL_SECONDS',
+      { infer: true },
+    );
+    this.passwordResetResendCooldownSeconds = config.get(
+      'PASSWORD_RESET_RESEND_COOLDOWN_SECONDS',
+      { infer: true },
+    );
+    this.passwordResetMaxAttempts = config.get('PASSWORD_RESET_MAX_ATTEMPTS', {
+      infer: true,
+    });
+    this.passwordResetTokenTtlSeconds = config.get(
+      'PASSWORD_RESET_TOKEN_TTL_SECONDS',
+      { infer: true },
+    );
+    this.passwordResetMaxRequestsPerEmail = config.get(
+      'PASSWORD_RESET_MAX_REQUESTS_PER_EMAIL',
+      { infer: true },
+    );
+    this.passwordResetMaxRequestsPerIp = config.get(
+      'PASSWORD_RESET_MAX_REQUESTS_PER_IP',
+      { infer: true },
+    );
+    this.passwordResetRequestWindowSeconds = config.get(
+      'PASSWORD_RESET_REQUEST_WINDOW_SECONDS',
+      { infer: true },
+    );
+
+    this.emailProvider = config.get('EMAIL_PROVIDER', { infer: true });
+    this.emailFrom = config.get('EMAIL_FROM', { infer: true });
+    this.resendApiKey = config.get('RESEND_API_KEY', { infer: true });
+
+    this.googleOAuthClientId = config.get('GOOGLE_OAUTH_CLIENT_ID', {
+      infer: true,
+    });
+    this.googleOAuthClientSecret = config.get('GOOGLE_OAUTH_CLIENT_SECRET', {
+      infer: true,
+    });
+    this.googleOAuthCallbackUrl = config.get('GOOGLE_OAUTH_CALLBACK_URL', {
+      infer: true,
+    });
+    this.oauthFrontendBaseUrl = config.get('OAUTH_FRONTEND_BASE_URL', {
+      infer: true,
+    });
+    this.oauthAllowedReturnOrigins = config
+      .get('OAUTH_ALLOWED_RETURN_ORIGINS', { infer: true })
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0);
+    this.oauthStateTtlSeconds = config.get('OAUTH_STATE_TTL_SECONDS', {
+      infer: true,
+    });
+    this.oauthLinkChallengeTtlSeconds = config.get(
+      'OAUTH_LINK_CHALLENGE_TTL_SECONDS',
+      { infer: true },
+    );
+    this.oauthStartMaxRequestsPerIp = config.get(
+      'OAUTH_START_MAX_REQUESTS_PER_IP',
+      { infer: true },
+    );
+    this.oauthStartRequestWindowSeconds = config.get(
+      'OAUTH_START_REQUEST_WINDOW_SECONDS',
+      { infer: true },
+    );
+    this.googleOAuthEnabled =
+      this.googleOAuthClientId.length > 0 &&
+      this.googleOAuthClientSecret.length > 0 &&
+      this.googleOAuthCallbackUrl.length > 0 &&
+      this.oauthFrontendBaseUrl.length > 0;
   }
 }

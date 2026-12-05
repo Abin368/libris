@@ -22,7 +22,12 @@ import { MockUpstream } from './support/mock-upstream.js';
 describe('Auth rate limiting (e2e)', () => {
   const upstream = new MockUpstream();
   const WINDOW_MS = 60_000;
-  const LIMITS = { login: 3, register: 2, refresh: 4 } as const;
+  const LIMITS = {
+    login: 3,
+    register: 2,
+    refresh: 4,
+    oauthStart: 3,
+  } as const;
 
   let app: NestFastifyApplication;
 
@@ -38,6 +43,10 @@ describe('Auth rate limiting (e2e)', () => {
         login: { limit: LIMITS.login, windowMs: WINDOW_MS },
         register: { limit: LIMITS.register, windowMs: WINDOW_MS },
         refresh: { limit: LIMITS.refresh, windowMs: WINDOW_MS },
+        passwordResetRequest: { limit: 5, windowMs: WINDOW_MS },
+        passwordResetVerify: { limit: 20, windowMs: WINDOW_MS },
+        passwordResetComplete: { limit: 10, windowMs: WINDOW_MS },
+        oauthStart: { limit: LIMITS.oauthStart, windowMs: WINDOW_MS },
       },
       storeFailureMode: options.storeFailureMode ?? 'closed',
       trustedProxies: options.trustedProxies ?? [],
@@ -73,6 +82,14 @@ describe('Auth rate limiting (e2e)', () => {
     return req;
   };
 
+  const get = (path: string, headers: Record<string, string> = {}) => {
+    const req = http().get(path);
+    for (const [name, value] of Object.entries(headers)) {
+      req.set(name, value);
+    }
+    return req;
+  };
+
   /** Sends `count` requests one after another and returns their statuses. */
   const postRepeatedly = async (
     path: string,
@@ -82,6 +99,14 @@ describe('Auth rate limiting (e2e)', () => {
     const statuses: number[] = [];
     for (let i = 0; i < count; i++) {
       statuses.push((await post(path, headers(i))).status);
+    }
+    return statuses;
+  };
+
+  const getRepeatedly = async (path: string, count: number) => {
+    const statuses: number[] = [];
+    for (let i = 0; i < count; i++) {
+      statuses.push((await get(path)).status);
     }
     return statuses;
   };
@@ -175,6 +200,23 @@ describe('Auth rate limiting (e2e)', () => {
       await postRepeatedly('/api/auth/login', LIMITS.login + 3);
 
       expect(upstream.requests).toHaveLength(LIMITS.login);
+    });
+
+    it('GET /api/auth/oauth/google/start answers 429 after the limit', async () => {
+      await createApp();
+      await getRepeatedly(
+        '/api/auth/oauth/google/start',
+        LIMITS.oauthStart,
+      );
+
+      const response = await get('/api/auth/oauth/google/start');
+
+      expect(response.status).toBe(429);
+      expect(response.body).toEqual({
+        statusCode: 429,
+        message: 'Too many requests. Please try again later.',
+      });
+      expect(upstream.requests).toHaveLength(LIMITS.oauthStart);
     });
 
     it('keeps limiting while the client keeps retrying', async () => {

@@ -25,6 +25,8 @@ const { privateKey: rsaPrivateKeyPem } = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
 
+const TEST_OTP_PEPPER = 'unit-test-otp-pepper-32chars-min!!';
+
 const validate = (overrides: Record<string, unknown> = {}) =>
   envValidationSchema.validate(
     {
@@ -32,6 +34,7 @@ const validate = (overrides: Record<string, unknown> = {}) =>
       POSTGRES_PORT: 5435,
       AUTH_DATABASE_URL: 'postgresql://user:pw@localhost:5435/auth_db',
       JWT_ACCESS_PRIVATE_KEY: p256PrivateKeyPem,
+      OTP_HASH_PEPPER: TEST_OTP_PEPPER,
       ...overrides,
     },
     { abortEarly: false },
@@ -47,12 +50,22 @@ describe('envValidationSchema (JWT / refresh settings)', () => {
     expect(value.JWT_ACCESS_TTL_SECONDS).toBe(900);
     expect(value.REFRESH_TOKEN_TTL_SECONDS).toBe(604_800);
     expect(value.REFRESH_COOKIE_PATH).toBe('/auth');
+    expect(value.PASSWORD_RESET_OTP_TTL_SECONDS).toBe(300);
+    expect(value.PASSWORD_RESET_RESEND_COOLDOWN_SECONDS).toBe(60);
+    expect(value.PASSWORD_RESET_MAX_ATTEMPTS).toBe(5);
+    expect(value.EMAIL_PROVIDER).toBe('console');
   });
 
   it('requires JWT_ACCESS_PRIVATE_KEY', () => {
     const { error } = validate({ JWT_ACCESS_PRIVATE_KEY: undefined });
 
     expect(error?.message).toContain('"JWT_ACCESS_PRIVATE_KEY" is required');
+  });
+
+  it('requires OTP_HASH_PEPPER of at least 32 characters', () => {
+    const { error } = validate({ OTP_HASH_PEPPER: 'too-short' });
+
+    expect(error?.message).toContain('OTP_HASH_PEPPER');
   });
 
   it('accepts an EC P-256 private key with escaped \\n newlines and normalizes it', () => {

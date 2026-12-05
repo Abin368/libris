@@ -18,7 +18,7 @@ export const normalizedEmailSchema = z
   .pipe(z.email().max(EMAIL_MAX_LENGTH));
 
 /**
- * Request body of `POST /auth/register`.
+ * Request body of `POST /auth/register` (starts email OTP verification).
  *
  * - The email is normalized (see `normalizedEmailSchema`), so the service
  *   always receives the form stored in the database.

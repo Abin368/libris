@@ -8,7 +8,12 @@ import { BookPageLoader } from '@/components/book-page-loader';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
-const PUBLIC_AUTH_PATHS = new Set(['/login', '/register']);
+const PUBLIC_AUTH_PATHS = new Set([
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/oauth/callback',
+]);
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

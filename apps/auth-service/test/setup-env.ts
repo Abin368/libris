@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 
 // Test-only ephemeral EC P-256 private key so the e2e suites can boot AppModule
 // without a developer having to configure a key or commit a hardcoded private
@@ -12,4 +12,12 @@ if (!process.env.JWT_ACCESS_PRIVATE_KEY) {
     publicKeyEncoding: { type: 'spki', format: 'pem' },
   });
   process.env.JWT_ACCESS_PRIVATE_KEY = privateKey.trim().replace(/\n/g, '\\n');
+}
+
+if (!process.env.OTP_HASH_PEPPER) {
+  process.env.OTP_HASH_PEPPER = randomBytes(32).toString('hex');
+}
+
+if (!process.env.EMAIL_PROVIDER) {
+  process.env.EMAIL_PROVIDER = 'console';
 }

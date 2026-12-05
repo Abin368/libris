@@ -315,6 +315,20 @@ describe('envValidationSchema', () => {
       expect(value.AUTH_RATE_LIMIT_REGISTER_WINDOW_MS).toBe(3_600_000);
       expect(value.AUTH_RATE_LIMIT_REFRESH_LIMIT).toBe(60);
       expect(value.AUTH_RATE_LIMIT_REFRESH_WINDOW_MS).toBe(900_000);
+      expect(value.AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_LIMIT).toBe(5);
+      expect(value.AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_WINDOW_MS).toBe(
+        3_600_000,
+      );
+      expect(value.AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_LIMIT).toBe(20);
+      expect(value.AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_WINDOW_MS).toBe(
+        900_000,
+      );
+      expect(value.AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_LIMIT).toBe(10);
+      expect(value.AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS).toBe(
+        900_000,
+      );
+      expect(value.AUTH_RATE_LIMIT_OAUTH_START_LIMIT).toBe(10);
+      expect(value.AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS).toBe(900_000);
       expect(value.AUTH_RATE_LIMIT_STORE_FAILURE_MODE).toBe('closed');
       expect(value.TRUSTED_PROXIES).toBe('');
     });
@@ -337,6 +351,10 @@ describe('envValidationSchema', () => {
           'AUTH_RATE_LIMIT_LOGIN_LIMIT',
           'AUTH_RATE_LIMIT_REGISTER_LIMIT',
           'AUTH_RATE_LIMIT_REFRESH_LIMIT',
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_LIMIT',
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_LIMIT',
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_LIMIT',
+          'AUTH_RATE_LIMIT_OAUTH_START_LIMIT',
         ]) {
           expect(validate({ [name]: limit }).error).toBeDefined();
         }
@@ -350,6 +368,10 @@ describe('envValidationSchema', () => {
           'AUTH_RATE_LIMIT_LOGIN_WINDOW_MS',
           'AUTH_RATE_LIMIT_REGISTER_WINDOW_MS',
           'AUTH_RATE_LIMIT_REFRESH_WINDOW_MS',
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_WINDOW_MS',
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_WINDOW_MS',
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS',
+          'AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS',
         ]) {
           expect(validate({ [name]: windowMs }).error).toBeDefined();
         }

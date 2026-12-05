@@ -331,7 +331,8 @@ describe('AccessTokenGuard and protected routes (e2e)', () => {
         .post('/auth/register')
         .send({ email: newEmail('public-register'), password: PASSWORD });
 
-      expect(response.status).toBe(201);
+      expect(response.status).toBe(200);
+      expect(response.body.challengeId).toEqual(expect.any(String));
     });
 
     it('POST /auth/login works without an access token', async () => {

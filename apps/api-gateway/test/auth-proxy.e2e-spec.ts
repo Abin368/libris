@@ -65,10 +65,54 @@ describe('Auth proxy (e2e)', () => {
   describe('routing and path rewriting', () => {
     it.each([
       ['post', '/api/auth/register', 'POST', '/auth/register'],
+      ['post', '/api/auth/register/resend', 'POST', '/auth/register/resend'],
+      ['post', '/api/auth/register/verify', 'POST', '/auth/register/verify'],
       ['post', '/api/auth/login', 'POST', '/auth/login'],
       ['post', '/api/auth/refresh', 'POST', '/auth/refresh'],
       ['post', '/api/auth/logout', 'POST', '/auth/logout'],
       ['get', '/api/auth/me', 'GET', '/auth/me'],
+      [
+        'post',
+        '/api/auth/password-reset/request',
+        'POST',
+        '/auth/password-reset/request',
+      ],
+      [
+        'post',
+        '/api/auth/password-reset/resend',
+        'POST',
+        '/auth/password-reset/resend',
+      ],
+      [
+        'post',
+        '/api/auth/password-reset/verify',
+        'POST',
+        '/auth/password-reset/verify',
+      ],
+      [
+        'post',
+        '/api/auth/password-reset/complete',
+        'POST',
+        '/auth/password-reset/complete',
+      ],
+      [
+        'get',
+        '/api/auth/oauth/google/start',
+        'GET',
+        '/auth/oauth/google/start',
+      ],
+      [
+        'get',
+        '/api/auth/oauth/google/callback',
+        'GET',
+        '/auth/oauth/google/callback',
+      ],
+      [
+        'post',
+        '/api/auth/oauth/google/link',
+        'POST',
+        '/auth/oauth/google/link',
+      ],
     ] as const)(
       '%s %s is forwarded as %s %s',
       async (verb, path, upstreamMethod, upstreamPath) => {
@@ -92,6 +136,13 @@ describe('Auth proxy (e2e)', () => {
       ['post', '/auth/login'],
       ['get', '/auth/me'],
       ['get', '/api/other'],
+      ['get', '/api/auth/password-reset/request'],
+      ['post', '/api/auth/password-reset'],
+      ['post', '/api/auth/password-reset/unknown'],
+      ['post', '/api/auth/oauth/google/start'],
+      ['get', '/api/auth/oauth/google'],
+      ['get', '/api/auth/oauth/google/link'],
+      ['post', '/api/auth/oauth/google/callback'],
     ] as const)(
       '%s %s is not proxied and never reaches the auth-service',
       async (verb, path) => {
@@ -194,7 +245,8 @@ describe('Auth proxy (e2e)', () => {
 
   describe('response preservation', () => {
     it.each([
-      ['/api/auth/register', 201],
+      ['/api/auth/register', 200],
+      ['/api/auth/register/verify', 201],
       ['/api/auth/login', 200],
       ['/api/auth/refresh', 200],
       ['/api/auth/logout', 204],

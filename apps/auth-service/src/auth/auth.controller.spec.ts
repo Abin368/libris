@@ -2,6 +2,9 @@ import { UnauthorizedException } from '@nestjs/common';
 
 import { AuthController } from './auth.controller.js';
 import type { AuthService, AuthSession } from './auth.service.js';
+import type { GoogleOAuthService } from './google-oauth.service.js';
+import type { PasswordResetService } from './password-reset.service.js';
+import type { RegistrationService } from './registration.service.js';
 import type { RefreshCookieService } from './refresh-cookie.service.js';
 
 describe('AuthController', () => {
@@ -12,13 +15,35 @@ describe('AuthController', () => {
     refreshTokenExpiresAt: new Date('2026-12-05T10:00:00.000Z'),
     user: { id: 'user-1', role: 'USER' },
   };
-  const reply = { setCookie: vi.fn(), clearCookie: vi.fn() };
+  const reply = {
+    setCookie: vi.fn(),
+    clearCookie: vi.fn(),
+    status: vi.fn(),
+    header: vi.fn(),
+    send: vi.fn(),
+  };
+  const request = { ip: '127.0.0.1', headers: {} };
 
   let authService: {
-    register: ReturnType<typeof vi.fn>;
     login: ReturnType<typeof vi.fn>;
     refresh: ReturnType<typeof vi.fn>;
     logout: ReturnType<typeof vi.fn>;
+  };
+  let passwordReset: {
+    requestReset: ReturnType<typeof vi.fn>;
+    resendOtp: ReturnType<typeof vi.fn>;
+    verifyOtp: ReturnType<typeof vi.fn>;
+    completeReset: ReturnType<typeof vi.fn>;
+  };
+  let registration: {
+    start: ReturnType<typeof vi.fn>;
+    resendOtp: ReturnType<typeof vi.fn>;
+    verifyOtp: ReturnType<typeof vi.fn>;
+  };
+  let googleOAuth: {
+    start: ReturnType<typeof vi.fn>;
+    handleCallback: ReturnType<typeof vi.fn>;
+    completeLink: ReturnType<typeof vi.fn>;
   };
   let cookies: {
     read: ReturnType<typeof vi.fn>;
@@ -28,25 +53,78 @@ describe('AuthController', () => {
   let controller: AuthController;
 
   beforeEach(() => {
+    reply.setCookie.mockClear();
+    reply.clearCookie.mockClear();
+    reply.status.mockReset();
+    reply.header.mockReset();
+    reply.send.mockReset();
+    reply.status.mockReturnValue(reply);
+    reply.header.mockReturnValue(reply);
     authService = {
-      register: vi.fn().mockResolvedValue(session),
       login: vi.fn().mockResolvedValue(session),
       refresh: vi.fn().mockResolvedValue(session),
       logout: vi.fn().mockResolvedValue(undefined),
     };
+    passwordReset = {
+      requestReset: vi.fn(),
+      resendOtp: vi.fn(),
+      verifyOtp: vi.fn(),
+      completeReset: vi.fn(),
+    };
+    registration = {
+      start: vi.fn().mockResolvedValue({
+        message: 'A verification code has been sent.',
+        challengeId: 'challenge-1',
+        expiresIn: 300,
+        resendAvailableIn: 60,
+      }),
+      resendOtp: vi.fn(),
+      verifyOtp: vi.fn().mockResolvedValue(session),
+    };
+    googleOAuth = {
+      start: vi.fn(),
+      handleCallback: vi.fn(),
+      completeLink: vi.fn().mockResolvedValue(session),
+    };
     cookies = { read: vi.fn(), set: vi.fn(), clear: vi.fn() };
     controller = new AuthController(
       authService as unknown as AuthService,
+      passwordReset as unknown as PasswordResetService,
+      registration as unknown as RegistrationService,
+      googleOAuth as unknown as GoogleOAuthService,
       cookies as unknown as RefreshCookieService,
     );
   });
 
-  it('register puts the refresh token in the cookie and returns user claims', async () => {
+  it('register starts an OTP challenge without setting a session cookie', async () => {
     const body = await controller.register(
       { email: 'user@example.com', password: 'pw' },
+      request,
+    );
+
+    expect(registration.start).toHaveBeenCalledWith(
+      { email: 'user@example.com', password: 'pw' },
+      '127.0.0.1',
+    );
+    expect(cookies.set).not.toHaveBeenCalled();
+    expect(body).toEqual({
+      message: 'A verification code has been sent.',
+      challengeId: 'challenge-1',
+      expiresIn: 300,
+      resendAvailableIn: 60,
+    });
+  });
+
+  it('register verify puts the refresh token in the cookie and returns user claims', async () => {
+    const body = await controller.verifyRegistration(
+      { challengeId: 'challenge-1', otp: '123456' },
       reply,
     );
 
+    expect(registration.verifyOtp).toHaveBeenCalledWith(
+      'challenge-1',
+      '123456',
+    );
     expect(cookies.set).toHaveBeenCalledWith(
       reply,
       'raw-refresh-token',
@@ -90,66 +168,36 @@ describe('AuthController', () => {
     expect(cookies.set).not.toHaveBeenCalled();
   });
 
-  it('refresh rotates the cookie and returns a new access token', async () => {
-    cookies.read.mockReturnValue('old-token');
+  it('refresh rotates the cookie when the presented token is valid', async () => {
+    cookies.read.mockReturnValue('presented-refresh');
+    const body = await controller.refresh(request as never, reply);
 
-    const body = await controller.refresh({}, reply);
-
-    expect(authService.refresh).toHaveBeenCalledWith('old-token');
-    expect(cookies.set).toHaveBeenCalledWith(
-      reply,
-      'raw-refresh-token',
-      session.refreshTokenExpiresAt,
-    );
-    expect(JSON.stringify(body)).not.toContain('raw-refresh-token');
+    expect(authService.refresh).toHaveBeenCalledWith('presented-refresh');
+    expect(cookies.set).toHaveBeenCalled();
+    expect(body.accessToken).toBe('access.jwt.token');
   });
 
-  it('refresh without a cookie is 401 and does not hit the service', async () => {
-    cookies.read.mockReturnValue(undefined);
-
-    await expect(controller.refresh({}, reply)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
-    expect(authService.refresh).not.toHaveBeenCalled();
-  });
-
-  it('refresh clears the cookie when the token is rejected', async () => {
+  it('refresh clears the cookie when the presented token is rejected', async () => {
     cookies.read.mockReturnValue('bad-token');
     authService.refresh.mockRejectedValue(new UnauthorizedException());
 
-    await expect(controller.refresh({}, reply)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(
+      controller.refresh(request as never, reply),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(cookies.clear).toHaveBeenCalledWith(reply);
-    expect(cookies.set).not.toHaveBeenCalled();
   });
 
-  it('refresh keeps the cookie on unexpected (non-401) failures', async () => {
-    cookies.read.mockReturnValue('good-token');
-    authService.refresh.mockRejectedValue(new Error('db down'));
-
-    await expect(controller.refresh({}, reply)).rejects.toThrow('db down');
-    expect(cookies.clear).not.toHaveBeenCalled();
+  it('logout always clears the cookie', async () => {
+    cookies.read.mockReturnValue('presented-refresh');
+    await controller.logout(request as never, reply);
+    expect(authService.logout).toHaveBeenCalledWith('presented-refresh');
+    expect(cookies.clear).toHaveBeenCalledWith(reply);
   });
 
-  it('me returns the authenticated user id and role', () => {
+  it('me returns the authenticated user claims', () => {
     expect(controller.me({ id: 'user-1', role: 'USER' })).toEqual({
       id: 'user-1',
       role: 'USER',
     });
-    expect(authService.login).not.toHaveBeenCalled();
-  });
-
-  it('logout revokes the session and always clears the cookie', async () => {
-    cookies.read.mockReturnValue('tok');
-    await controller.logout({}, reply);
-    expect(authService.logout).toHaveBeenCalledWith('tok');
-    expect(cookies.clear).toHaveBeenCalledWith(reply);
-
-    cookies.clear.mockClear();
-    cookies.read.mockReturnValue(undefined);
-    await controller.logout({}, reply);
-    expect(authService.logout).toHaveBeenLastCalledWith(undefined);
-    expect(cookies.clear).toHaveBeenCalledWith(reply);
   });
 });

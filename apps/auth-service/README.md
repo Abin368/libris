@@ -36,10 +36,11 @@ $ pnpm install
 The Auth Service stores its data in the `auth_db` PostgreSQL database through
 [Prisma ORM 7](https://docs.prisma.io) and the `@prisma/adapter-pg` driver adapter.
 
-- Schema: `prisma/schema.prisma` (models `User` and `RefreshSession`, tables `users` and `refresh_sessions`).
+- Schema: `prisma/schema.prisma` (models `User`, `RefreshSession`, password-reset challenges, and OAuth identity/state tables).
 - CLI configuration: `prisma.config.ts`. Migrations: `prisma/migrations/`.
 - Generated client: `src/generated/prisma` (git-ignored, created by `prisma generate`; also runs on `pnpm install`).
 - Runtime: `PrismaModule` / `PrismaService` in `src/prisma/` (one shared client, connected on module init and disconnected on shutdown). Import `PrismaModule` in a feature module and inject `PrismaService`.
+- Password-reset OTP + Google OAuth setup: [`docs/AUTH_PASSWORD_RESET_AND_GOOGLE_OAUTH.md`](./docs/AUTH_PASSWORD_RESET_AND_GOOGLE_OAUTH.md).
 
 ### Local connection settings
 

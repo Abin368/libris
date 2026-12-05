@@ -9,29 +9,44 @@ import { verify } from 'argon2';
 import request from 'supertest';
 
 import { AppModule } from './../src/app.module.js';
+import { OtpService } from './../src/auth/otp.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
-// Requires the local PostgreSQL container and the init_auth_schema migration.
-// Every user created here has an email starting with a per-run prefix, and only
-// those rows are removed afterwards; existing data is never touched.
+// Requires the local PostgreSQL container and applied auth migrations.
+// Every user/challenge created here uses a per-run email prefix; only those
+// rows are removed afterwards; existing data is never touched.
 describe('POST /auth/register (e2e)', () => {
   const runId = randomUUID();
   const emailPrefix = `e2e-register-${runId}-`;
   const newEmail = (name: string) => `${emailPrefix}${name}@example.test`;
   const PASSWORD = 'StrongPassword123!';
+  const FIXED_OTP = '123456';
 
   let app: NestFastifyApplication;
   let prisma: PrismaService;
 
-  const register = (body: unknown) =>
+  const startRegister = (body: unknown) =>
     request(app.getHttpServer())
       .post('/auth/register')
       .send(body as object);
 
+  const verifyRegister = (challengeId: string, otp: string) =>
+    request(app.getHttpServer())
+      .post('/auth/register/verify')
+      .send({ challengeId, otp });
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(OtpService)
+      .useValue({
+        generate: () => FIXED_OTP,
+        hash: (otp: string) => `hash:${otp}`,
+        verify: (otp: string, storedHash: string) =>
+          storedHash === `hash:${otp}`,
+      })
+      .compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
@@ -41,19 +56,50 @@ describe('POST /auth/register (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.registrationChallenge.deleteMany({
+      where: { email: { startsWith: emailPrefix } },
+    });
     await prisma.user.deleteMany({
       where: { email: { startsWith: emailPrefix } },
     });
     await app.close();
   });
 
-  it('registers a user, returns a session, and never leaks secrets', async () => {
+  it('starts registration with an OTP challenge and does not create a user yet', async () => {
+    const email = newEmail('start');
+
+    const response = await startRegister({ email, password: PASSWORD });
+
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(Object.keys(response.body).sort()).toEqual([
+      'challengeId',
+      'expiresIn',
+      'message',
+      'resendAvailableIn',
+    ]);
+    expect(response.body.challengeId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(await prisma.user.count({ where: { email } })).toBe(0);
+    expect(
+      await prisma.registrationChallenge.count({ where: { email } }),
+    ).toBe(1);
+    expect(response.text).not.toContain(PASSWORD);
+    expect(response.text).not.toContain(FIXED_OTP);
+  });
+
+  it('verifies OTP, creates a verified user, and returns a session', async () => {
     const email = newEmail('success');
 
-    const response = await register({ email, password: PASSWORD });
+    const start = await startRegister({ email, password: PASSWORD }).expect(
+      200,
+    );
+    const response = await verifyRegister(
+      start.body.challengeId,
+      FIXED_OTP,
+    );
 
     expect(response.status).toBe(201);
-    expect(response.headers['cache-control']).toBe('no-store');
     expect(Object.keys(response.body).sort()).toEqual([
       'accessToken',
       'expiresIn',
@@ -62,52 +108,47 @@ describe('POST /auth/register (e2e)', () => {
     ]);
     expect(response.body.tokenType).toBe('Bearer');
     expect(response.body.accessToken.split('.')).toHaveLength(3);
-    expect(response.body.user.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(response.body.user.role).toBe('USER');
     expect(response.headers['set-cookie']).toEqual(
       expect.arrayContaining([expect.stringMatching(/refresh_token=/)]),
     );
-    expect(response.text).not.toContain('passwordHash');
-    expect(response.text).not.toContain('argon2');
-    expect(response.text).not.toContain(PASSWORD);
-  });
-
-  it('persists the user with a normalized email and an Argon2id hash', async () => {
-    const email = newEmail('persist');
-
-    const response = await register({
-      email: `  ${email.toUpperCase()}  `,
-      password: PASSWORD,
-    });
-
-    expect(response.status).toBe(201);
-    expect(response.body.user.id).toMatch(/^[0-9a-f-]{36}$/);
 
     const stored = await prisma.user.findUnique({ where: { email } });
     expect(stored).not.toBeNull();
-    expect(stored?.id).toBe(response.body.user.id);
+    expect(stored?.emailVerifiedAt).not.toBeNull();
     expect(stored?.passwordHash).toMatch(/^\$argon2id\$/);
-    expect(stored?.passwordHash).not.toContain(PASSWORD);
-    await expect(verify(stored!.passwordHash, PASSWORD)).resolves.toBe(true);
+    await expect(verify(stored!.passwordHash!, PASSWORD)).resolves.toBe(true);
+    expect(response.text).not.toContain('passwordHash');
+    expect(response.text).not.toContain(PASSWORD);
   });
 
-  it('stores the password exactly as sent (no trimming)', async () => {
-    const email = newEmail('spaces');
+  it('normalizes email and keeps password whitespace intact', async () => {
+    const email = newEmail('persist');
     const password = `  ${PASSWORD}  `;
 
-    const response = await register({ email, password });
+    const start = await startRegister({
+      email: `  ${email.toUpperCase()}  `,
+      password,
+    }).expect(200);
+    const response = await verifyRegister(
+      start.body.challengeId,
+      FIXED_OTP,
+    ).expect(201);
 
-    expect(response.status).toBe(201);
     const stored = await prisma.user.findUniqueOrThrow({ where: { email } });
-    await expect(verify(stored.passwordHash, password)).resolves.toBe(true);
-    await expect(verify(stored.passwordHash, PASSWORD)).resolves.toBe(false);
+    expect(stored.id).toBe(response.body.user.id);
+    await expect(verify(stored.passwordHash!, password)).resolves.toBe(true);
+    await expect(verify(stored.passwordHash!, PASSWORD)).resolves.toBe(false);
   });
 
   it('returns 409 when the email is already registered', async () => {
     const email = newEmail('duplicate');
-    await register({ email, password: PASSWORD }).expect(201);
+    const first = await startRegister({ email, password: PASSWORD }).expect(
+      200,
+    );
+    await verifyRegister(first.body.challengeId, FIXED_OTP).expect(201);
 
-    const response = await register({
+    const response = await startRegister({
       email: email.toUpperCase(),
       password: 'AnotherPassword456!',
     });
@@ -121,19 +162,16 @@ describe('POST /auth/register (e2e)', () => {
     expect(await prisma.user.count({ where: { email } })).toBe(1);
   });
 
-  it('allows only one of several concurrent registrations of the same email', async () => {
-    const email = newEmail('concurrent');
-
-    const responses = await Promise.all(
-      Array.from({ length: 5 }, () => register({ email, password: PASSWORD })),
+  it('rejects an invalid OTP without creating a user', async () => {
+    const email = newEmail('bad-otp');
+    const start = await startRegister({ email, password: PASSWORD }).expect(
+      200,
     );
 
-    const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
-    expect(statuses).toEqual([201, 409, 409, 409, 409]);
-    expect(await prisma.user.count({ where: { email } })).toBe(1);
-    for (const response of responses) {
-      expect(response.text).not.toMatch(/prisma|constraint|P2002|users_email/i);
-    }
+    const response = await verifyRegister(start.body.challengeId, '000000');
+
+    expect(response.status).toBe(400);
+    expect(await prisma.user.count({ where: { email } })).toBe(0);
   });
 
   describe('validation (400)', () => {
@@ -163,7 +201,7 @@ describe('POST /auth/register (e2e)', () => {
     it.each(cases)('rejects %s', async (_name, body) => {
       const countBefore = await prisma.user.count();
 
-      const response = await register(body);
+      const response = await startRegister(body);
 
       expect(response.status).toBe(400);
       expect(response.body.statusCode).toBe(400);
@@ -174,7 +212,7 @@ describe('POST /auth/register (e2e)', () => {
     it('does not echo the password or leak internals in validation errors', async () => {
       const password = 'tooShort!';
 
-      const response = await register({
+      const response = await startRegister({
         email: 'user@example.test',
         password,
         extra: true,

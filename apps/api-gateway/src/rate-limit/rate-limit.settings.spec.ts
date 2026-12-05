@@ -12,6 +12,14 @@ describe('RateLimitSettings', () => {
       AUTH_RATE_LIMIT_REGISTER_WINDOW_MS: 3_600_000,
       AUTH_RATE_LIMIT_REFRESH_LIMIT: 60,
       AUTH_RATE_LIMIT_REFRESH_WINDOW_MS: 900_000,
+      AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_LIMIT: 5,
+      AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_WINDOW_MS: 3_600_000,
+      AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_LIMIT: 20,
+      AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_WINDOW_MS: 900_000,
+      AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_LIMIT: 10,
+      AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS: 900_000,
+      AUTH_RATE_LIMIT_OAUTH_START_LIMIT: 10,
+      AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS: 900_000,
       AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'closed',
       TRUSTED_PROXIES: '',
       ...overrides,
@@ -28,6 +36,22 @@ describe('RateLimitSettings', () => {
     expect(policies.login).toEqual({ limit: 10, windowMs: 900_000 });
     expect(policies.register).toEqual({ limit: 5, windowMs: 3_600_000 });
     expect(policies.refresh).toEqual({ limit: 60, windowMs: 900_000 });
+    expect(policies.passwordResetRequest).toEqual({
+      limit: 5,
+      windowMs: 3_600_000,
+    });
+    expect(policies.passwordResetVerify).toEqual({
+      limit: 20,
+      windowMs: 900_000,
+    });
+    expect(policies.passwordResetComplete).toEqual({
+      limit: 10,
+      windowMs: 900_000,
+    });
+    expect(policies.oauthStart).toEqual({
+      limit: 10,
+      windowMs: 900_000,
+    });
   });
 
   it('has no policy for logout', () => {

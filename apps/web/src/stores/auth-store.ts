@@ -11,9 +11,10 @@ interface AuthState {
   role: UserRole | null;
   bootstrapped: boolean;
   setAccessToken: (token: string | null) => void;
+  setSessionUser: (userId: string, role: UserRole) => void;
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string) => Promise<void>;
+  completeRegistration: (challengeId: string, otp: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -36,6 +37,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     setAccessToken(token) {
       set({ accessToken: token });
+    },
+
+    setSessionUser(userId, role) {
+      set({ userId, role, bootstrapped: true });
     },
 
     async bootstrap() {
@@ -83,8 +88,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ userId: session.user.id, role: session.user.role });
     },
 
-    async register(email, password) {
-      const session = await api.register(email, password);
+    async completeRegistration(challengeId, otp) {
+      const session = await api.verifyRegistration(challengeId, otp);
       set({ userId: session.user.id, role: session.user.role });
     },
 

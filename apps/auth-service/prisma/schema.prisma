@@ -27,8 +27,12 @@ model User {
   // CHECK constraint added in the init_auth_schema migration.
   email String @unique
 
-  // Hash only (e.g. argon2id). Never store the plaintext password.
-  passwordHash String @map("password_hash")
+  // Hash only (e.g. argon2id). Null for OAuth-only accounts that never set a password.
+  // Never store the plaintext password.
+  passwordHash String? @map("password_hash")
+
+  // Set when the email has been verified (e.g. via Google verified email).
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
 
   // Authorization role. Register always creates USER; ADMIN is assigned out of band.
   role UserRole @default(USER)
@@ -36,9 +40,41 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  refreshSessions RefreshSession[]
+  refreshSessions         RefreshSession[]
+  oauthAccounts           OAuthAccount[]
+  oauthLinkChallenges     OAuthLinkChallenge[]
+  passwordResetChallenges PasswordResetChallenge[]
 
   @@map("users")
+}
+
+/// Pending email+password registration. User row is created only after OTP verify.
+model RegistrationChallenge {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  email String
+
+  // Argon2id hash of the chosen password. Never store the plaintext password.
+  passwordHash String @map("password_hash")
+
+  // HMAC-SHA256 hex of the six-digit OTP. Never store the plaintext OTP.
+  otpHash String @map("otp_hash")
+
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastSentAt   DateTime  @map("last_sent_at") @db.Timestamptz(3)
+  attemptCount Int       @default(0) @map("attempt_count")
+  maxAttempts  Int       @default(5) @map("max_attempts")
+  consumedAt   DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  // Hashed client IP for rate-limit auditing (never store raw IPs longer than needed).
+  requestIpHash String? @map("request_ip_hash")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+  @@index([requestIpHash, createdAt])
+  @@index([expiresAt])
+  @@map("registration_challenges")
 }
 
 model RefreshSession {
@@ -60,4 +96,96 @@ model RefreshSession {
   @@index([familyId])
   @@index([expiresAt])
   @@map("refresh_sessions")
+}
+
+/// One-time password-reset OTP challenge. Only the OTP/reset-token hashes are stored.
+model PasswordResetChallenge {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  email  String
+  userId String? @map("user_id") @db.Uuid
+
+  // HMAC-SHA256 hex of the six-digit OTP. Never store the plaintext OTP.
+  otpHash String @map("otp_hash")
+
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+  lastSentAt     DateTime @map("last_sent_at") @db.Timestamptz(3)
+  attemptCount   Int      @default(0) @map("attempt_count")
+  maxAttempts    Int      @default(5) @map("max_attempts")
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  // Issued only after a successful OTP verification. SHA-256 hex of the opaque token.
+  resetTokenHash      String?   @unique @map("reset_token_hash")
+  resetTokenExpiresAt DateTime? @map("reset_token_expires_at") @db.Timestamptz(3)
+
+  // Hashed client IP for rate-limit auditing (never store raw IPs longer than needed).
+  requestIpHash String? @map("request_ip_hash")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, createdAt])
+  @@index([requestIpHash, createdAt])
+  @@index([expiresAt])
+  @@map("password_reset_challenges")
+}
+
+/// Linked external identity. Provider subject (`sub`) is the durable key, not email.
+model OAuthAccount {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userId          String @map("user_id") @db.Uuid
+  provider        String
+  providerSubject String @map("provider_subject")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+/// Short-lived OAuth authorization state (CSRF + PKCE).
+model OAuthState {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  // Opaque CSRF state value returned to Google and looked up on callback.
+  state String @unique
+
+  // PKCE code verifier (kept server-side only).
+  codeVerifier String @map("code_verifier")
+
+  // Allowlisted frontend path/URL to return to after success or failure.
+  returnTo String @map("return_to")
+
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("oauth_states")
+}
+
+/// Pending Google→password account link. Requires password proof before attaching.
+model OAuthLinkChallenge {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userId          String @map("user_id") @db.Uuid
+  email           String
+  provider        String
+  providerSubject String @map("provider_subject")
+
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("oauth_link_challenges")
 }

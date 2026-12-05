@@ -47,6 +47,39 @@ export class RateLimitSettings {
           infer: true,
         }),
       },
+      passwordResetRequest: {
+        limit: config.get('AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get(
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_REQUEST_WINDOW_MS',
+          { infer: true },
+        ),
+      },
+      passwordResetVerify: {
+        limit: config.get('AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get(
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_VERIFY_WINDOW_MS',
+          { infer: true },
+        ),
+      },
+      passwordResetComplete: {
+        limit: config.get('AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get(
+          'AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS',
+          { infer: true },
+        ),
+      },
+      oauthStart: {
+        limit: config.get('AUTH_RATE_LIMIT_OAUTH_START_LIMIT', { infer: true }),
+        windowMs: config.get('AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS', {
+          infer: true,
+        }),
+      },
     };
     this.storeFailureMode = config.get('AUTH_RATE_LIMIT_STORE_FAILURE_MODE', {
       infer: true,

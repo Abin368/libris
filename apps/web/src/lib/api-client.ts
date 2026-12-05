@@ -169,12 +169,44 @@ function recommendationQueryString(
 }
 
 export const api = {
-  async register(email: string, password: string) {
-    const body = await apiFetch<AccessTokenResponse>(
+  startRegistration(email: string, password: string) {
+    return apiFetch<{
+      message: string;
+      challengeId: string;
+      expiresIn: number;
+      resendAvailableIn: number;
+    }>(
       '/api/auth/register',
       {
         method: 'POST',
         body: JSON.stringify({ email, password }),
+      },
+      { auth: false },
+    );
+  },
+
+  resendRegistration(challengeId: string) {
+    return apiFetch<{
+      message: string;
+      challengeId: string;
+      expiresIn: number;
+      resendAvailableIn: number;
+    }>(
+      '/api/auth/register/resend',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challengeId }),
+      },
+      { auth: false },
+    );
+  },
+
+  async verifyRegistration(challengeId: string, otp: string) {
+    const body = await apiFetch<AccessTokenResponse>(
+      '/api/auth/register/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challengeId, otp }),
       },
       { auth: false },
     );
@@ -188,6 +220,77 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ email, password }),
+      },
+      { auth: false },
+    );
+    setAccessToken(body.accessToken);
+    return body;
+  },
+
+  requestPasswordReset(email: string) {
+    return apiFetch<{
+      message: string;
+      challengeId: string;
+      expiresIn: number;
+      resendAvailableIn: number;
+    }>(
+      '/api/auth/password-reset/request',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      },
+      { auth: false },
+    );
+  },
+
+  resendPasswordReset(challengeId: string) {
+    return apiFetch<{
+      message: string;
+      challengeId: string;
+      expiresIn: number;
+      resendAvailableIn: number;
+    }>(
+      '/api/auth/password-reset/resend',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challengeId }),
+      },
+      { auth: false },
+    );
+  },
+
+  verifyPasswordReset(challengeId: string, otp: string) {
+    return apiFetch<{ resetToken: string; expiresIn: number }>(
+      '/api/auth/password-reset/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify({ challengeId, otp }),
+      },
+      { auth: false },
+    );
+  },
+
+  completePasswordReset(
+    resetToken: string,
+    password: string,
+    confirmPassword: string,
+  ) {
+    return apiFetch<{ message: string }>(
+      '/api/auth/password-reset/complete',
+      {
+        method: 'POST',
+        body: JSON.stringify({ resetToken, password, confirmPassword }),
+      },
+      { auth: false },
+    );
+  },
+
+  async linkGoogleAccount(linkChallengeId: string, password: string) {
+    const body = await apiFetch<AccessTokenResponse>(
+      '/api/auth/oauth/google/link',
+      {
+        method: 'POST',
+        body: JSON.stringify({ linkChallengeId, password }),
       },
       { auth: false },
     );
