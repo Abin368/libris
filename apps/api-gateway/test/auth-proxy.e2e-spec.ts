@@ -71,6 +71,8 @@ describe('Auth proxy (e2e)', () => {
       ['post', '/api/auth/refresh', 'POST', '/auth/refresh'],
       ['post', '/api/auth/logout', 'POST', '/auth/logout'],
       ['get', '/api/auth/me', 'GET', '/auth/me'],
+      ['get', '/api/auth/admins', 'GET', '/auth/admins'],
+      ['post', '/api/auth/admins', 'POST', '/auth/admins'],
       [
         'post',
         '/api/auth/password-reset/request',
@@ -128,6 +130,8 @@ describe('Auth proxy (e2e)', () => {
       ['get', '/api/auth/login'],
       ['get', '/api/auth/register'],
       ['post', '/api/auth/me'],
+      ['put', '/api/auth/admins'],
+      ['delete', '/api/auth/admins'],
       ['put', '/api/auth/login'],
       ['delete', '/api/auth/me'],
       ['get', '/api/auth/unknown'],
@@ -203,6 +207,35 @@ describe('Auth proxy (e2e)', () => {
       );
     });
 
+    it('forwards Authorization on GET /api/auth/admins', async () => {
+      await http()
+        .get('/api/auth/admins')
+        .set('Authorization', 'Bearer admin.access.token');
+
+      expect(upstream.requests[0].url).toBe('/auth/admins');
+      expect(upstream.requests[0].headers.authorization).toBe(
+        'Bearer admin.access.token',
+      );
+    });
+
+    it('forwards Authorization and body on POST /api/auth/admins', async () => {
+      const raw =
+        '{"email":"new-admin@example.com","temporaryPassword":"TemporaryPass12"}';
+
+      await http()
+        .post('/api/auth/admins')
+        .set('Authorization', 'Bearer admin.access.token')
+        .set('Content-Type', 'application/json')
+        .send(raw);
+
+      expect(upstream.requests[0].url).toBe('/auth/admins');
+      expect(upstream.requests[0].method).toBe('POST');
+      expect(upstream.requests[0].headers.authorization).toBe(
+        'Bearer admin.access.token',
+      );
+      expect(upstream.requests[0].body).toBe(raw);
+    });
+
     it('forwards the refresh cookie sent by the browser', async () => {
       await http()
         .post('/api/auth/refresh')
@@ -250,6 +283,9 @@ describe('Auth proxy (e2e)', () => {
       ['/api/auth/login', 200],
       ['/api/auth/refresh', 200],
       ['/api/auth/logout', 204],
+      ['/api/auth/admins', 201],
+      ['/api/auth/admins', 403],
+      ['/api/auth/admins', 409],
     ] as const)(
       "POST %s keeps upstream status %i (not Nest's POST default)",
       async (path, status) => {

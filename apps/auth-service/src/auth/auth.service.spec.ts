@@ -1,7 +1,13 @@
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
 
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { AccessTokenService } from './access-token.service.js';
+import { AdminCreateRateLimiter } from './admin-create-rate-limiter.js';
 import type { AuthSettings } from './auth-settings.js';
 import { AuthService } from './auth.service.js';
 import type { PasswordService } from './password.service.js';
@@ -25,6 +31,7 @@ describe('AuthService', () => {
     user: {
       findUnique: ReturnType<typeof vi.fn>;
       findUniqueOrThrow: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
     };
     refreshSession: {
@@ -42,6 +49,7 @@ describe('AuthService', () => {
     verify: ReturnType<typeof vi.fn>;
   };
   let accessTokens: { issue: ReturnType<typeof vi.fn> };
+  let adminCreateRateLimiter: AdminCreateRateLimiter;
   let service: AuthService;
 
   const existingFamilyId = '0192f5a0-0000-7000-8000-000000000099';
@@ -52,6 +60,7 @@ describe('AuthService', () => {
       user: {
         findUnique: vi.fn().mockResolvedValue(null),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ role: 'USER' }),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue(createdUser),
       },
       refreshSession: {
@@ -82,12 +91,14 @@ describe('AuthService', () => {
         .fn()
         .mockResolvedValue({ token: 'access.jwt.token', expiresIn: 900 }),
     };
+    adminCreateRateLimiter = new AdminCreateRateLimiter();
     service = new AuthService(
       prisma as unknown as PrismaService,
       passwords as unknown as PasswordService,
       accessTokens as unknown as AccessTokenService,
       refreshTokens,
       { refreshTokenTtlSeconds: refreshTtlSeconds } as AuthSettings,
+      adminCreateRateLimiter,
     );
   });
 
@@ -394,6 +405,90 @@ describe('AuthService', () => {
       await expect(
         service.logout(refreshTokens.generate().token),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('createAdmin', () => {
+    const creatorId = '0192f5a0-0000-7000-8000-0000000000aa';
+    const temporaryPassword = 'TemporaryPass12';
+
+    beforeEach(() => {
+      adminCreateRateLimiter.reset();
+      prisma.user.create.mockResolvedValue({
+        id: '0192f5a0-0000-7000-8000-0000000000bb',
+        email: 'new-admin@example.com',
+        role: 'ADMIN',
+      });
+      vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    });
+
+    it('hashes the temporary password and creates an ADMIN without issuing a session', async () => {
+      const result = await service.createAdmin(creatorId, {
+        email: 'new-admin@example.com',
+        temporaryPassword,
+      });
+
+      expect(passwords.hash).toHaveBeenCalledWith(temporaryPassword);
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: {
+          email: 'new-admin@example.com',
+          passwordHash: PASSWORD_HASH,
+          emailVerifiedAt: expect.any(Date),
+          role: 'ADMIN',
+        },
+        select: { id: true, email: true, role: true },
+      });
+      expect(accessTokens.issue).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        id: '0192f5a0-0000-7000-8000-0000000000bb',
+        email: 'new-admin@example.com',
+        role: 'ADMIN',
+      });
+      expect(JSON.stringify(result)).not.toContain(PASSWORD_HASH);
+      expect(JSON.stringify(result)).not.toContain(temporaryPassword);
+      expect(vi.mocked(Logger.prototype.log)).toHaveBeenCalledWith(
+        `Admin created by=${creatorId} admin=${result.id}`,
+      );
+    });
+
+    it('rejects duplicate emails with HTTP 409', async () => {
+      prisma.user.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(
+        service.createAdmin(creatorId, {
+          email: 'taken@example.com',
+          temporaryPassword,
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe('listAdmins', () => {
+    it('returns only administrator accounts without sensitive fields', async () => {
+      prisma.user.findMany.mockResolvedValue([
+        {
+          id: 'admin-1',
+          email: 'a@example.com',
+          role: 'ADMIN',
+        },
+      ]);
+
+      const result = await service.listAdmins();
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: { role: 'ADMIN' },
+        select: { id: true, email: true, role: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(result).toEqual([
+        { id: 'admin-1', email: 'a@example.com', role: 'ADMIN' },
+      ]);
+      expect(JSON.stringify(result)).not.toMatch(/password/i);
     });
   });
 });

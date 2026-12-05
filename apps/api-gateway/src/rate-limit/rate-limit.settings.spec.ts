@@ -20,6 +20,8 @@ describe('RateLimitSettings', () => {
       AUTH_RATE_LIMIT_PASSWORD_RESET_COMPLETE_WINDOW_MS: 900_000,
       AUTH_RATE_LIMIT_OAUTH_START_LIMIT: 10,
       AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS: 900_000,
+      AUTH_RATE_LIMIT_ADMIN_CREATE_LIMIT: 10,
+      AUTH_RATE_LIMIT_ADMIN_CREATE_WINDOW_MS: 900_000,
       AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'closed',
       TRUSTED_PROXIES: '',
       ...overrides,
@@ -49,6 +51,10 @@ describe('RateLimitSettings', () => {
       windowMs: 900_000,
     });
     expect(policies.oauthStart).toEqual({
+      limit: 10,
+      windowMs: 900_000,
+    });
+    expect(policies.adminCreate).toEqual({
       limit: 10,
       windowMs: 900_000,
     });

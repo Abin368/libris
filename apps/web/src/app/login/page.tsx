@@ -7,7 +7,9 @@ import { useState, type FormEvent } from 'react';
 import { GoogleSignInButton } from '@/components/auth/google-sign-in-button';
 import { PasswordField } from '@/components/auth/password-field';
 import { ApiError } from '@/lib/api-client';
+import { postAuthDestination } from '@/lib/portal-routing';
 import { useAuthStore } from '@/stores/auth-store';
+import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
 export default function LoginPage() {
   const login = useAuthStore((state) => state.login);
@@ -23,7 +25,10 @@ export default function LoginPage() {
     setPending(true);
     try {
       await login(email, password);
-      router.replace('/');
+      const { role } = useAuthStore.getState();
+      const completedOnboarding =
+        useGenrePreferencesStore.getState().completedOnboarding;
+      router.replace(postAuthDestination(role, completedOnboarding));
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : 'Could not sign in',

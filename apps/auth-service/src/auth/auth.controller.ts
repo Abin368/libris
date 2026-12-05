@@ -16,10 +16,19 @@ import {
 import type { AuthenticatedUser } from './authenticated-user.js';
 import { CurrentUser } from './current-user.decorator.js';
 import { Public } from './public.decorator.js';
-import { AuthService, type AuthSession } from './auth.service.js';
+import {
+  AuthService,
+  type AdminAccount,
+  type AuthSession,
+} from './auth.service.js';
 import { readClientIp } from './client-ip.js';
+import {
+  type CreateAdminDto,
+  createAdminSchema,
+} from './dto/admin.dto.js';
 import { type LoginDto, loginSchema } from './dto/login.dto.js';
 import { type RegisterDto, registerSchema } from './dto/register.dto.js';
+import { Roles } from './roles.decorator.js';
 import {
   type GoogleOAuthLinkDto,
   googleOAuthLinkSchema,
@@ -181,6 +190,32 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   me(@CurrentUser() user: AuthenticatedUser): AuthenticatedUser {
     return { id: user.id, role: user.role };
+  }
+
+  /**
+   * Lists administrator accounts. Requires a verified ADMIN access-token role.
+   * Never returns password hashes or other secrets.
+   */
+  @Roles('ADMIN')
+  @Get('admins')
+  @Header('Cache-Control', 'no-store')
+  listAdmins(): Promise<AdminAccount[]> {
+    return this.authService.listAdmins();
+  }
+
+  /**
+   * Creates another administrator with a temporary password. Role is always
+   * ADMIN on the server. Does not issue a session for the new account.
+   */
+  @Roles('ADMIN')
+  @Post('admins')
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  createAdmin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body({ schema: createAdminSchema }) dto: CreateAdminDto,
+  ): Promise<AdminAccount> {
+    return this.authService.createAdmin(user.id, dto);
   }
 
   @Public()

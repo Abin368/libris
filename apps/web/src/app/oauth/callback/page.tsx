@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { PasswordField } from '@/components/auth/password-field';
 import { BookPageLoader } from '@/components/book-page-loader';
 import { ApiError, api } from '@/lib/api-client';
+import { postAuthDestination } from '@/lib/portal-routing';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
 
@@ -55,13 +56,13 @@ function OAuthCallbackContent() {
         if (cancelled) {
           return;
         }
-        const token = useAuthStore.getState().accessToken;
+        const { accessToken: token, role } = useAuthStore.getState();
         if (!token) {
           setStatus('error');
           setError('Signed in with Google, but the session could not be loaded.');
           return;
         }
-        router.replace(completedOnboarding ? '/' : '/onboarding/genres');
+        router.replace(postAuthDestination(role, completedOnboarding));
       } catch {
         if (!cancelled) {
           setStatus('error');
@@ -86,7 +87,9 @@ function OAuthCallbackContent() {
     try {
       const session = await api.linkGoogleAccount(linkChallengeId, password);
       setSessionUser(session.user.id, session.user.role);
-      router.replace(completedOnboarding ? '/' : '/onboarding/genres');
+      router.replace(
+        postAuthDestination(session.user.role, completedOnboarding),
+      );
     } catch (err) {
       setError(
         err instanceof ApiError

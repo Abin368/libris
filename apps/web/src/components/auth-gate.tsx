@@ -5,15 +5,12 @@ import { useEffect, useState } from 'react';
 
 import { BackToTopHost } from '@/components/back-to-top-host';
 import { BookPageLoader } from '@/components/book-page-loader';
+import {
+  isAdminPath,
+  resolvePortalRedirect,
+} from '@/lib/portal-routing';
 import { useAuthStore } from '@/stores/auth-store';
 import { useGenrePreferencesStore } from '@/stores/genre-preferences-store';
-
-const PUBLIC_AUTH_PATHS = new Set([
-  '/login',
-  '/register',
-  '/forgot-password',
-  '/oauth/callback',
-]);
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -21,63 +18,65 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const bootstrapped = useAuthStore((state) => state.bootstrapped);
   const accessToken = useAuthStore((state) => state.accessToken);
+  const role = useAuthStore((state) => state.role);
   const genresHydrated = useGenrePreferencesStore((state) => state.hydrated);
   const completedOnboarding = useGenrePreferencesStore(
     (state) => state.completedOnboarding,
   );
-  const isPublicAuthPath = PUBLIC_AUTH_PATHS.has(pathname);
-  const isLandingPath = pathname === '/';
-  const isPublicPath = isPublicAuthPath || isLandingPath;
+
+  const isOAuthCallback = pathname === '/oauth/callback';
+  const awaitingRole = Boolean(accessToken) && role === null;
+  const redirectTo =
+    bootstrapped && genresHydrated && !awaitingRole
+      ? resolvePortalRedirect({
+          pathname,
+          accessToken,
+          role,
+          completedOnboarding,
+        })
+      : null;
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   useEffect(() => {
-    if (!bootstrapped || !genresHydrated) {
+    if (!bootstrapped || !genresHydrated || awaitingRole || !redirectTo) {
       return;
     }
-
-    if (!accessToken && !isPublicPath) {
-      router.replace('/login');
-      return;
-    }
-
-    if (accessToken && isPublicAuthPath) {
-      router.replace(completedOnboarding ? '/' : '/onboarding/genres');
-      return;
-    }
-
-    if (
-      accessToken &&
-      !completedOnboarding &&
-      pathname !== '/onboarding/genres'
-    ) {
-      router.replace('/onboarding/genres');
-    }
+    router.replace(redirectTo);
   }, [
-    accessToken,
+    awaitingRole,
     bootstrapped,
-    completedOnboarding,
     genresHydrated,
-    isPublicAuthPath,
-    isPublicPath,
-    pathname,
+    redirectTo,
     router,
   ]);
 
-  // Login/register can render immediately; landing and protected routes wait
-  // for session bootstrap so authenticated users are not flashed the marketing page.
-  // `mounted` keeps SSR and the first client paint on the same loader tree so
-  // persisted client auth state cannot hydrate against a mismatched shell.
-  if (isPublicAuthPath) {
+  // OAuth callback owns its loading/redirect UX while finishing sign-in.
+  if (isOAuthCallback) {
     return children;
   }
 
-  if (!mounted || !bootstrapped || !genresHydrated) {
+  // Hold the shell until session + role are known and any portal redirect has
+  // been applied, so the wrong portal never flashes.
+  if (
+    !mounted ||
+    !bootstrapped ||
+    !genresHydrated ||
+    awaitingRole ||
+    redirectTo
+  ) {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
-        <BookPageLoader message="Opening your bookshelf..." size="full" />
+        <BookPageLoader
+          message={
+            role === 'ADMIN' || isAdminPath(pathname)
+              ? 'Opening admin portal...'
+              : 'Opening your bookshelf...'
+          }
+          size="full"
+        />
       </div>
     );
   }
@@ -85,7 +84,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <BackToTopHost />
+      {isAdminPath(pathname) ? null : <BackToTopHost />}
     </>
   );
 }

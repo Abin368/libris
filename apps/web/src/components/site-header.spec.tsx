@@ -119,12 +119,11 @@ describe('SiteHeader', () => {
     expect(screen.getByLabelText('4 unread')).toBeTruthy();
   });
 
-  it('shows Cover Admin only for ADMIN users', () => {
+  it('keeps admin navigation out of the user header for ADMIN users', () => {
     authState.role = 'ADMIN';
     renderHeader();
 
-    const coverAdmin = screen.getByRole('link', { name: 'Cover Admin' });
-    expect(coverAdmin.getAttribute('href')).toBe('/admin/book-covers');
-    expect(coverAdmin.getAttribute('data-tooltip')).toBe('Cover Admin');
+    expect(screen.queryByRole('link', { name: 'Cover Admin' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /admin/i })).toBeNull();
   });
 });

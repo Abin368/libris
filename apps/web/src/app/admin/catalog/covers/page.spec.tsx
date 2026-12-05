@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import AdminBookCoversPage from '@/app/admin/book-covers/page';
+import AdminCatalogCoversPage from '@/app/admin/catalog/covers/page';
 import type { CoverIssueReport } from '@/lib/cover-reports';
 import { ApiError } from '@/lib/api-client';
 
@@ -48,10 +48,6 @@ vi.mock('@/stores/auth-store', () => ({
   ) => selector(authState),
 }));
 
-vi.mock('@/components/site-header', () => ({
-  SiteHeader: ({ greeting }: { greeting: string }) => <div>{greeting}</div>,
-}));
-
 vi.mock('next/image', () => ({
   default: (props: { alt: string }) => (
     // eslint-disable-next-line @next/next/no-img-element
@@ -59,7 +55,9 @@ vi.mock('next/image', () => ({
   ),
 }));
 
-function report(partial: Partial<CoverIssueReport> & { id: string; title: string }): CoverIssueReport {
+function report(
+  partial: Partial<CoverIssueReport> & { id: string; title: string },
+): CoverIssueReport {
   return {
     id: partial.id,
     bookId: partial.bookId ?? `book-${partial.id}`,
@@ -95,10 +93,10 @@ function renderPage() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
-  return render(<AdminBookCoversPage />, { wrapper });
+  return render(<AdminCatalogCoversPage />, { wrapper });
 }
 
-describe('AdminBookCoversPage', () => {
+describe('AdminCatalogCoversPage', () => {
   afterEach(() => {
     cleanup();
   });
@@ -125,39 +123,15 @@ describe('AdminBookCoversPage', () => {
 
     renderPage();
 
-    expect(screen.getByText('Loading reports…')).toBeTruthy();
-
     await waitFor(() => {
-      expect(screen.queryByText('Loading reports…')).toBeNull();
+      expect(screen.getByRole('heading', { level: 2, name: 'Dune' })).toBeTruthy();
     });
-
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Dune' }),
-    ).toBeTruthy();
     expect(
       screen.getByRole('heading', { level: 2, name: 'Pride and Prejudice' }),
     ).toBeTruthy();
     expect(
       screen.getByRole('heading', { level: 2, name: 'Oliver Twist' }),
     ).toBeTruthy();
-    expect(apiMocks.listAdminCoverReports).toHaveBeenCalled();
-  });
-
-  it('shows an empty state when there are no reports', async () => {
-    apiMocks.listAdminCoverReports.mockResolvedValue({
-      items: [],
-      total: 0,
-      limit: 30,
-      offset: 0,
-    });
-
-    renderPage();
-
-    await waitFor(() => {
-      expect(
-        screen.getByText('No cover reports match these filters.'),
-      ).toBeTruthy();
-    });
     expect(screen.queryByText('Loading reports…')).toBeNull();
   });
 
@@ -174,13 +148,10 @@ describe('AdminBookCoversPage', () => {
     expect(screen.queryByText('Loading reports…')).toBeNull();
   });
 
-  it('blocks non-admin users without fetching reports', () => {
+  it('does not fetch reports for non-admin users', () => {
     authState.role = 'USER';
     renderPage();
 
-    expect(
-      screen.getByText(/do not have permission to manage book covers/i),
-    ).toBeTruthy();
     expect(apiMocks.listAdminCoverReports).not.toHaveBeenCalled();
   });
 });

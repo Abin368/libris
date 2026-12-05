@@ -56,6 +56,17 @@ export interface AuthMeResponse {
   role: UserRole;
 }
 
+export interface AdminAccount {
+  id: string;
+  email: string;
+  role: 'ADMIN';
+}
+
+export interface CreateAdminInput {
+  email: string;
+  temporaryPassword: string;
+}
+
 export interface AccessTokenResponse {
   accessToken: string;
   tokenType: 'Bearer';

@@ -1,5 +1,6 @@
 import type {
   AccessTokenResponse,
+  AdminAccount,
   AuthMeResponse,
   BookDiscoveryResponse,
   BookImportResponse,
@@ -8,6 +9,7 @@ import type {
   BookSearchResponse,
   CoverIssueReport,
   CoverReportsListResponse,
+  CreateAdminInput,
   CreateCoverIssueReportInput,
   CreateLibraryEntryInput,
   CreateReviewInput,
@@ -308,6 +310,17 @@ export const api = {
 
   me() {
     return apiFetch<AuthMeResponse>('/api/auth/me');
+  },
+
+  listAdmins() {
+    return apiFetch<AdminAccount[]>('/api/auth/admins');
+  },
+
+  createAdmin(input: CreateAdminInput) {
+    return apiFetch<AdminAccount>('/api/auth/admins', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
   },
 
   profile() {

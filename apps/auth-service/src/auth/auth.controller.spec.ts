@@ -28,6 +28,8 @@ describe('AuthController', () => {
     login: ReturnType<typeof vi.fn>;
     refresh: ReturnType<typeof vi.fn>;
     logout: ReturnType<typeof vi.fn>;
+    createAdmin: ReturnType<typeof vi.fn>;
+    listAdmins: ReturnType<typeof vi.fn>;
   };
   let passwordReset: {
     requestReset: ReturnType<typeof vi.fn>;
@@ -64,6 +66,14 @@ describe('AuthController', () => {
       login: vi.fn().mockResolvedValue(session),
       refresh: vi.fn().mockResolvedValue(session),
       logout: vi.fn().mockResolvedValue(undefined),
+      createAdmin: vi.fn().mockResolvedValue({
+        id: 'admin-2',
+        email: 'new-admin@example.com',
+        role: 'ADMIN',
+      }),
+      listAdmins: vi.fn().mockResolvedValue([
+        { id: 'admin-1', email: 'admin@example.com', role: 'ADMIN' },
+      ]),
     };
     passwordReset = {
       requestReset: vi.fn(),
@@ -199,5 +209,34 @@ describe('AuthController', () => {
       id: 'user-1',
       role: 'USER',
     });
+  });
+
+  it('createAdmin delegates to the service without returning secrets', async () => {
+    const body = await controller.createAdmin(
+      { id: 'admin-1', role: 'ADMIN' },
+      {
+        email: 'new-admin@example.com',
+        temporaryPassword: 'TemporaryPass12',
+      },
+    );
+
+    expect(authService.createAdmin).toHaveBeenCalledWith('admin-1', {
+      email: 'new-admin@example.com',
+      temporaryPassword: 'TemporaryPass12',
+    });
+    expect(body).toEqual({
+      id: 'admin-2',
+      email: 'new-admin@example.com',
+      role: 'ADMIN',
+    });
+    expect(JSON.stringify(body)).not.toContain('TemporaryPass12');
+    expect(cookies.set).not.toHaveBeenCalled();
+  });
+
+  it('listAdmins returns administrator accounts', async () => {
+    await expect(controller.listAdmins()).resolves.toEqual([
+      { id: 'admin-1', email: 'admin@example.com', role: 'ADMIN' },
+    ]);
+    expect(authService.listAdmins).toHaveBeenCalled();
   });
 });

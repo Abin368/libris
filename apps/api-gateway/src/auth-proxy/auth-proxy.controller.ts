@@ -85,6 +85,17 @@ export class AuthProxyController {
     return this.forward('/auth/me', req, reply);
   }
 
+  @Get('admins')
+  listAdmins(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
+    return this.forward('/auth/admins', req, reply);
+  }
+
+  @Post('admins')
+  @AuthRateLimit('adminCreate')
+  createAdmin(@Req() req: ProxiedRequest, @Res() reply: ProxiedReply) {
+    return this.forward('/auth/admins', req, reply);
+  }
+
   @Post('password-reset/request')
   @AuthRateLimit('passwordResetRequest')
   passwordResetRequest(

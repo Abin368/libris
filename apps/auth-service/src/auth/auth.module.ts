@@ -6,6 +6,7 @@ import { EmailModule } from '../email/email.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AccessTokenGuard } from './access-token.guard.js';
 import { AccessTokenService } from './access-token.service.js';
+import { AdminCreateRateLimiter } from './admin-create-rate-limiter.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { AuthSettings } from './auth-settings.js';
@@ -17,6 +18,7 @@ import { PasswordService } from './password.service.js';
 import { RefreshCookieService } from './refresh-cookie.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import { RegistrationService } from './registration.service.js';
+import { RolesGuard } from './roles.guard.js';
 
 @Module({
   imports: [PrismaModule, JwtModule.register({}), EmailModule],
@@ -27,6 +29,8 @@ import { RegistrationService } from './registration.service.js';
     AccessTokenService,
     // Global: every route in the app requires a token unless marked @Public().
     { provide: APP_GUARD, useClass: AccessTokenGuard },
+    // Global: enforces `@Roles(...)` after authentication when present.
+    { provide: APP_GUARD, useClass: RolesGuard },
     RefreshTokenService,
     RefreshCookieService,
     PasswordService,
@@ -34,6 +38,7 @@ import { RegistrationService } from './registration.service.js';
     PasswordResetService,
     RegistrationService,
     OAuthStartRateLimiter,
+    AdminCreateRateLimiter,
     GoogleOAuthService,
   ],
 })

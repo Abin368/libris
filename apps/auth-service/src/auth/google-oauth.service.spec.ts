@@ -195,6 +195,35 @@ describe('GoogleOAuthService', () => {
     });
   });
 
+  it('creates new Google users as USER and never as ADMIN', async () => {
+    prisma.user.create.mockResolvedValue({
+      id: 'user-new',
+      role: 'USER',
+    });
+
+    // Exercise the private create path through the transaction helper used by
+    // first-time Google sign-in.
+    const created = await (
+      service as unknown as {
+        createGoogleUser: (
+          email: string,
+          providerSubject: string,
+        ) => Promise<{ id: string; role: string }>;
+      }
+    ).createGoogleUser('fresh@example.com', 'google-sub-new');
+
+    expect(prisma.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          email: 'fresh@example.com',
+          role: 'USER',
+        }),
+      }),
+    );
+    expect(created.role).toBe('USER');
+    expect(created.role).not.toBe('ADMIN');
+  });
+
   it('requires password proof before linking an existing password account', async () => {
     prisma.oAuthLinkChallenge.findUnique.mockResolvedValue({
       id: 'link-1',

@@ -9,6 +9,7 @@ export const AUTH_RATE_LIMIT_ROUTES = [
   'passwordResetVerify',
   'passwordResetComplete',
   'oauthStart',
+  'adminCreate',
 ] as const;
 export type AuthRateLimitRoute = (typeof AUTH_RATE_LIMIT_ROUTES)[number];
 

@@ -18,6 +18,13 @@ interface AuthState {
   logout: () => Promise<void>;
 }
 
+/**
+ * Shared in-flight bootstrap. Providers and /oauth/callback both call
+ * bootstrap on mount; concurrent refreshes rotate the same cookie twice and
+ * trip reuse-detection, wiping the brand-new Google session.
+ */
+let bootstrapInFlight: Promise<void> | null = null;
+
 export const useAuthStore = create<AuthState>((set, get) => {
   bindAuthTokenAccessors(
     () => get().accessToken,
@@ -44,43 +51,53 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async bootstrap() {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 8000);
-      try {
-        const refreshed = await fetch('/api/auth/refresh', {
-          method: 'POST',
-          credentials: 'include',
-          signal: controller.signal,
-        });
-        if (!refreshed.ok) {
+      if (bootstrapInFlight) {
+        return bootstrapInFlight;
+      }
+
+      bootstrapInFlight = (async () => {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 8000);
+        try {
+          const refreshed = await fetch('/api/auth/refresh', {
+            method: 'POST',
+            credentials: 'include',
+            signal: controller.signal,
+          });
+          if (!refreshed.ok) {
+            set({
+              accessToken: null,
+              userId: null,
+              role: null,
+              bootstrapped: true,
+            });
+            return;
+          }
+          const body = (await refreshed.json()) as {
+            accessToken: string;
+            user: { id: string; role: UserRole };
+          };
+          set({
+            accessToken: body.accessToken,
+            userId: body.user.id,
+            role: body.user.role,
+            bootstrapped: true,
+          });
+        } catch {
           set({
             accessToken: null,
             userId: null,
             role: null,
             bootstrapped: true,
           });
-          return;
+        } finally {
+          window.clearTimeout(timeout);
         }
-        const body = (await refreshed.json()) as {
-          accessToken: string;
-          user: { id: string; role: UserRole };
-        };
-        set({
-          accessToken: body.accessToken,
-          userId: body.user.id,
-          role: body.user.role,
-          bootstrapped: true,
-        });
-      } catch {
-        set({
-          accessToken: null,
-          userId: null,
-          role: null,
-          bootstrapped: true,
-        });
-      } finally {
-        window.clearTimeout(timeout);
-      }
+      })().finally(() => {
+        bootstrapInFlight = null;
+      });
+
+      return bootstrapInFlight;
     },
 
     async login(email, password) {
@@ -99,3 +116,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
   };
 });
+
+/** Test helper: clear shared bootstrap latch between cases. */
+export function resetAuthBootstrapLatchForTests(): void {
+  bootstrapInFlight = null;
+}

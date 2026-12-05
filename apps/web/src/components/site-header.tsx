@@ -7,7 +7,6 @@ import {
   Library,
   Menu,
   Newspaper,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -46,13 +45,11 @@ export function SiteHeader({
   greeting?: string | null;
 }) {
   const logout = useAuthStore((state) => state.logout);
-  const role = useAuthStore((state) => state.role);
   const router = useRouter();
   const pathname = usePathname();
   const unreadQuery = useUnreadNotificationCount();
   const unreadCount = unreadQuery.data?.count ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
-  const isAdmin = role === 'ADMIN';
 
   useEffect(() => {
     setMenuOpen(false);
@@ -77,8 +74,6 @@ export function SiteHeader({
     await logout();
     router.replace('/');
   }
-
-  const adminActive = pathname.startsWith('/admin/book-covers');
 
   return (
     <header className="border-b border-border/70 pb-4 sm:pb-5">
@@ -146,23 +141,6 @@ export function SiteHeader({
                 </Link>
               );
             })}
-            {isAdmin ? (
-              <Link
-                href="/admin/book-covers"
-                className={`nav-icon-link ${
-                  adminActive ? 'nav-icon-link-active' : ''
-                }`}
-                aria-label="Cover Admin"
-                aria-current={adminActive ? 'page' : undefined}
-                data-tooltip="Cover Admin"
-              >
-                <ShieldCheck
-                  className="h-5 w-5"
-                  aria-hidden="true"
-                  strokeWidth={1.75}
-                />
-              </Link>
-            ) : null}
           </div>
           <button
             type="button"
@@ -210,23 +188,6 @@ export function SiteHeader({
               </Link>
             );
           })}
-          {isAdmin ? (
-            <Link
-              href="/admin/book-covers"
-              className={`nav-mobile-link ${
-                adminActive ? 'nav-mobile-link-active' : ''
-              }`}
-              aria-current={adminActive ? 'page' : undefined}
-              onClick={() => setMenuOpen(false)}
-            >
-              <ShieldCheck
-                className="h-5 w-5 shrink-0"
-                aria-hidden="true"
-                strokeWidth={1.75}
-              />
-              <span className="flex-1 text-left">Cover Admin</span>
-            </Link>
-          ) : null}
           <button
             type="button"
             className="btn-ghost mt-1 w-full justify-center"

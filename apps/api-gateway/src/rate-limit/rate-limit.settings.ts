@@ -80,6 +80,14 @@ export class RateLimitSettings {
           infer: true,
         }),
       },
+      adminCreate: {
+        limit: config.get('AUTH_RATE_LIMIT_ADMIN_CREATE_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get('AUTH_RATE_LIMIT_ADMIN_CREATE_WINDOW_MS', {
+          infer: true,
+        }),
+      },
     };
     this.storeFailureMode = config.get('AUTH_RATE_LIMIT_STORE_FAILURE_MODE', {
       infer: true,

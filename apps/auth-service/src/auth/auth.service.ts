@@ -1,17 +1,34 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 
+import { Prisma, UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessTokenService } from './access-token.service.js';
+import { AdminCreateRateLimiter } from './admin-create-rate-limiter.js';
 import { AuthSettings } from './auth-settings.js';
+import type { CreateAdminDto } from './dto/admin.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import type { UserRole as AccessUserRole } from './user-role.js';
+
+const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists';
+
+const isUniqueConstraintViolation = (error: unknown): boolean =>
+  error instanceof Prisma.PrismaClientKnownRequestError &&
+  error.code === 'P2002';
+
+/** Safe administrator record returned by admin management APIs. */
+export interface AdminAccount {
+  id: string;
+  email: string;
+  role: 'ADMIN';
+}
 
 /**
  * Credentials produced by register-verify, login and refresh. `refreshToken`
@@ -46,6 +63,8 @@ export class AuthService {
     @Inject(RefreshTokenService)
     private readonly refreshTokens: RefreshTokenService,
     @Inject(AuthSettings) private readonly settings: AuthSettings,
+    @Inject(AdminCreateRateLimiter)
+    private readonly adminCreateRateLimiter: AdminCreateRateLimiter,
   ) {}
 
   /**
@@ -193,6 +212,55 @@ export class AuthService {
       },
       data: { revokedAt: new Date() },
     });
+  }
+
+  /**
+   * Creates another administrator account. Role is always ADMIN — never taken
+   * from the request. Does not issue a session for the new account.
+   */
+  async createAdmin(
+    createdByUserId: string,
+    { email, temporaryPassword }: CreateAdminDto,
+  ): Promise<AdminAccount> {
+    this.adminCreateRateLimiter.assertAllowed(createdByUserId);
+
+    const passwordHash = await this.passwords.hash(temporaryPassword);
+    try {
+      const user = await this.prisma.user.create({
+        data: {
+          email,
+          passwordHash,
+          emailVerifiedAt: new Date(),
+          role: UserRole.ADMIN,
+        },
+        select: { id: true, email: true, role: true },
+      });
+
+      this.logger.log(
+        `Admin created by=${createdByUserId} admin=${user.id}`,
+      );
+
+      return { id: user.id, email: user.email, role: 'ADMIN' };
+    } catch (error) {
+      if (isUniqueConstraintViolation(error)) {
+        throw new ConflictException(EMAIL_TAKEN_MESSAGE);
+      }
+      throw error;
+    }
+  }
+
+  /** Lists administrator accounts only. Never returns password hashes. */
+  async listAdmins(): Promise<AdminAccount[]> {
+    const admins = await this.prisma.user.findMany({
+      where: { role: UserRole.ADMIN },
+      select: { id: true, email: true, role: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return admins.map((admin) => ({
+      id: admin.id,
+      email: admin.email,
+      role: 'ADMIN' as const,
+    }));
   }
 
   private newRefreshExpiry(): Date {
