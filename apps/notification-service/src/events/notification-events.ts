@@ -4,6 +4,20 @@ export const USER_UNFOLLOWED_ROUTING_KEY = 'UserUnfollowed.v1' as const;
 export const READING_STARTED_ROUTING_KEY = 'ReadingStarted.v1' as const;
 export const BOOK_COMPLETED_ROUTING_KEY = 'BookCompleted.v1' as const;
 export const REVIEW_PUBLISHED_ROUTING_KEY = 'ReviewPublished.v1' as const;
+export const COVER_ISSUE_REPORTED_ROUTING_KEY = 'CoverIssueReported.v1' as const;
+
+/** Expected CoverIssueReported payload version from Book Catalog. */
+export const COVER_ISSUE_REPORTED_EVENT_VERSION = 1 as const;
+
+/** Must stay aligned with Book Catalog `CoverIssueType`. */
+export const COVER_ISSUE_TYPES = [
+  'MISSING',
+  'INCORRECT',
+  'WRONG_EDITION',
+  'OTHER',
+] as const;
+
+export type CoverIssueType = (typeof COVER_ISSUE_TYPES)[number];
 
 export const NOTIFICATION_CONSUMER_ROUTING_KEYS = [
   USER_FOLLOWED_ROUTING_KEY,
@@ -11,6 +25,7 @@ export const NOTIFICATION_CONSUMER_ROUTING_KEYS = [
   READING_STARTED_ROUTING_KEY,
   BOOK_COMPLETED_ROUTING_KEY,
   REVIEW_PUBLISHED_ROUTING_KEY,
+  COVER_ISSUE_REPORTED_ROUTING_KEY,
 ] as const;
 
 export type NotificationConsumerRoutingKey =
@@ -35,6 +50,12 @@ export interface LibrisDomainEventPayload {
   readonly followingId?: string;
   /** Follow events: the user who followed / unfollowed. */
   readonly followerId?: string;
+  /** CoverIssueReported.v1: cover-report row id. */
+  readonly reportId?: string;
+  /** CoverIssueReported.v1: MISSING | INCORRECT | WRONG_EDITION | OTHER. */
+  readonly issueType?: string;
+  /** CoverIssueReported.v1: book title snapshot (nullable). */
+  readonly bookTitle?: string | null;
 }
 
 export class PermanentEventError extends Error {

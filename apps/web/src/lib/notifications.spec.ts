@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adminNotificationHref,
   notificationHref,
   type NotificationItem,
 } from '@/lib/notifications';
@@ -53,5 +54,37 @@ describe('notificationHref', () => {
         }),
       ),
     ).toBeNull();
+  });
+
+  it('links cover-report notifications to the admin covers page', () => {
+    expect(
+      notificationHref(
+        item({
+          type: 'COVER_ISSUE_REPORTED',
+          resourceType: 'COVER_REPORT',
+          resourceId: '55555555-5555-7555-8555-555555555555',
+        }),
+      ),
+    ).toBe(
+      '/admin/catalog/covers?reportId=55555555-5555-7555-8555-555555555555',
+    );
+  });
+});
+
+describe('adminNotificationHref', () => {
+  it('keeps cover reports on the admin covers deep link', () => {
+    expect(
+      adminNotificationHref(
+        item({
+          type: 'COVER_ISSUE_REPORTED',
+          resourceType: 'COVER_REPORT',
+          resourceId: 'report-1',
+        }),
+      ),
+    ).toBe('/admin/catalog/covers?reportId=report-1');
+  });
+
+  it('keeps non-admin social types inside the admin notifications page', () => {
+    expect(adminNotificationHref(item())).toBe('/admin/notifications');
   });
 });

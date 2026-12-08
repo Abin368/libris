@@ -7,6 +7,10 @@ import {
   type EnvironmentVariables,
   normalizePemKey,
 } from '../config/env.validation.js';
+import {
+  NOTIFICATION_SERVICE_ID,
+  NOTIFICATION_SERVICE_PERMISSIONS,
+} from './service-auth.constants.js';
 
 /** Options shared by `Set-Cookie` and its clearing counterpart. */
 export interface RefreshCookieOptions {
@@ -14,6 +18,14 @@ export interface RefreshCookieOptions {
   readonly secure: boolean;
   readonly sameSite: 'strict';
   readonly path: string;
+}
+
+/** Environment-configured S2S client (hash of secret only; never the secret). */
+export interface ServiceClientConfig {
+  readonly serviceId: string;
+  readonly clientId: string;
+  readonly clientSecretHash: string;
+  readonly permissions: readonly string[];
 }
 
 /**
@@ -30,6 +42,16 @@ export class AuthSettings {
   readonly refreshTokenTtlSeconds: number;
   readonly refreshCookieName = 'refresh_token';
   readonly refreshCookieOptions: RefreshCookieOptions;
+
+  /** Separate ES256 key pair for service tokens; null when S2S is not configured. */
+  readonly jwtServicePrivateKey: KeyObject | null;
+  readonly jwtServicePublicKey: KeyObject | null;
+  readonly jwtServiceAudience: string;
+  readonly serviceTokenTtlSeconds: number;
+  readonly s2sEnabled: boolean;
+  readonly s2sClients: readonly ServiceClientConfig[];
+  readonly s2sTokenMaxRequestsPerIp: number;
+  readonly s2sTokenRequestWindowSeconds: number;
 
   readonly otpHashPepper: string;
   readonly passwordResetOtpTtlSeconds: number;
@@ -85,6 +107,54 @@ export class AuthSettings {
       sameSite: 'strict',
       path: config.get('REFRESH_COOKIE_PATH', { infer: true }),
     };
+
+    const servicePrivateKeyPem = config
+      .get('JWT_SERVICE_PRIVATE_KEY', { infer: true })
+      .trim();
+    if (servicePrivateKeyPem.length > 0) {
+      this.jwtServicePrivateKey = createPrivateKey({
+        key: normalizePemKey(servicePrivateKeyPem),
+        format: 'pem',
+      });
+      this.jwtServicePublicKey = createPublicKey(this.jwtServicePrivateKey);
+    } else {
+      this.jwtServicePrivateKey = null;
+      this.jwtServicePublicKey = null;
+    }
+    this.jwtServiceAudience = config.get('JWT_SERVICE_AUDIENCE', {
+      infer: true,
+    });
+    this.serviceTokenTtlSeconds = config.get('JWT_SERVICE_TTL_SECONDS', {
+      infer: true,
+    });
+
+    const notificationClientId = config.get('S2S_NOTIFICATION_CLIENT_ID', {
+      infer: true,
+    });
+    const notificationSecretHash = config.get(
+      'S2S_NOTIFICATION_CLIENT_SECRET_HASH',
+      { infer: true },
+    );
+    this.s2sClients =
+      notificationClientId.length > 0 && notificationSecretHash.length > 0
+        ? [
+            {
+              serviceId: NOTIFICATION_SERVICE_ID,
+              clientId: notificationClientId,
+              clientSecretHash: notificationSecretHash.toLowerCase(),
+              permissions: NOTIFICATION_SERVICE_PERMISSIONS,
+            },
+          ]
+        : [];
+    this.s2sEnabled =
+      this.jwtServicePrivateKey !== null && this.s2sClients.length > 0;
+    this.s2sTokenMaxRequestsPerIp = config.get('S2S_TOKEN_MAX_REQUESTS_PER_IP', {
+      infer: true,
+    });
+    this.s2sTokenRequestWindowSeconds = config.get(
+      'S2S_TOKEN_REQUEST_WINDOW_SECONDS',
+      { infer: true },
+    );
 
     this.otpHashPepper = config.get('OTP_HASH_PEPPER', { infer: true });
     this.passwordResetOtpTtlSeconds = config.get(

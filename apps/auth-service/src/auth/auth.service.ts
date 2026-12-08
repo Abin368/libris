@@ -30,6 +30,12 @@ export interface AdminAccount {
   role: 'ADMIN';
 }
 
+/** Minimal administrator record for the internal S2S directory. */
+export interface AdminDirectoryEntry {
+  id: string;
+  email: string;
+}
+
 /**
  * Credentials produced by register-verify, login and refresh. `refreshToken`
  * is the raw opaque value and must only ever be delivered through the HttpOnly
@@ -261,6 +267,18 @@ export class AuthService {
       email: admin.email,
       role: 'ADMIN' as const,
     }));
+  }
+
+  /**
+   * Internal S2S admin directory: only `id` and `email` for `role=ADMIN`.
+   * Never returns passwords, OAuth records, refresh sessions or roles.
+   */
+  async listAdminDirectory(): Promise<AdminDirectoryEntry[]> {
+    return this.prisma.user.findMany({
+      where: { role: UserRole.ADMIN },
+      select: { id: true, email: true },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   private newRefreshExpiry(): Date {

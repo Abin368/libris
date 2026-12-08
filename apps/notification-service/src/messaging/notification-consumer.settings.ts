@@ -13,6 +13,9 @@ export class NotificationConsumerSettings {
   readonly dlq: string;
   readonly prefetch: number;
   readonly maxRetries: number;
+  readonly reconnectBaseDelayMs: number;
+  readonly reconnectMaxDelayMs: number;
+  readonly shutdownTimeoutMs: number;
 
   constructor(
     @Inject(ConfigService)
@@ -30,5 +33,17 @@ export class NotificationConsumerSettings {
     this.maxRetries = config.get('NOTIFICATION_CONSUMER_MAX_RETRIES', {
       infer: true,
     });
+    this.reconnectBaseDelayMs = config.get(
+      'NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS',
+      { infer: true },
+    );
+    this.reconnectMaxDelayMs = config.get(
+      'NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS',
+      { infer: true },
+    );
+    this.shutdownTimeoutMs = config.get(
+      'NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS',
+      { infer: true },
+    );
   }
 }

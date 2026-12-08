@@ -71,4 +71,20 @@ export class CacheService {
   async invalidateUser(userId: string): Promise<void> {
     await this.prisma.recommendationCache.deleteMany({ where: { userId } });
   }
+
+  /** Clears every cached recommendation list (all users and kinds). */
+  async invalidateAll(): Promise<void> {
+    await this.prisma.recommendationCache.deleteMany();
+  }
+
+  /**
+   * Drops caches that may embed stale `coverImageUrl` for a book/volume.
+   * Lists are stored as opaque JSON; clearing all rows is safest.
+   */
+  async invalidateCover(
+    _bookId: string,
+    _providerVolumeId: string,
+  ): Promise<void> {
+    await this.invalidateAll();
+  }
 }

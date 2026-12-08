@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { BookCover } from '@/components/book-cover';
 import { api, ApiError } from '@/lib/api-client';
@@ -13,39 +13,118 @@ import {
   type CoverIssueStatus,
   type CoverIssueType,
 } from '@/lib/cover-reports';
+import { libraryKeys } from '@/hooks/use-library';
 import { useAuthStore } from '@/stores/auth-store';
+
+const COVER_REPORT_PAGE_SIZE = 30;
+
+function readFocusReportId(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  return new URLSearchParams(window.location.search).get('reportId');
+}
+
+async function findCoverReportPageOffset(
+  reportId: string,
+): Promise<{ offset: number; found: boolean }> {
+  let offset = 0;
+  for (;;) {
+    const page = await api.listAdminCoverReports({
+      limit: COVER_REPORT_PAGE_SIZE,
+      offset,
+    });
+    if (page.items.some((item) => item.id === reportId)) {
+      return { offset, found: true };
+    }
+    if (page.items.length === 0 || offset + page.items.length >= page.total) {
+      return { offset: 0, found: false };
+    }
+    offset += COVER_REPORT_PAGE_SIZE;
+  }
+}
 
 export default function AdminCatalogCoversPage() {
   const role = useAuthStore((state) => state.role);
   const accessToken = useAuthStore((state) => state.accessToken);
   const queryClient = useQueryClient();
+  const [focusReportId, setFocusReportId] = useState<string | null>(null);
+  const [listOffset, setListOffset] = useState(0);
+  const [focusMissing, setFocusMissing] = useState(false);
+  const [focusResolving, setFocusResolving] = useState(false);
 
   const [status, setStatus] = useState<CoverIssueStatus | 'ALL'>('PENDING');
   const [issueType, setIssueType] = useState<CoverIssueType | 'ALL'>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
 
+  useEffect(() => {
+    const reportId = readFocusReportId();
+    setFocusReportId(reportId);
+    if (reportId) {
+      setStatus('ALL');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!focusReportId || !accessToken || role !== 'ADMIN') {
+      return;
+    }
+
+    let cancelled = false;
+    setFocusResolving(true);
+    setFocusMissing(false);
+
+    void findCoverReportPageOffset(focusReportId)
+      .then(({ offset, found }) => {
+        if (cancelled) {
+          return;
+        }
+        setListOffset(offset);
+        setFocusMissing(!found);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFocusMissing(true);
+          setListOffset(0);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setFocusResolving(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, focusReportId, role]);
+
   const listParams = useMemo(
     () => ({
       status: status === 'ALL' ? undefined : status,
       issueType: issueType === 'ALL' ? undefined : issueType,
       q: appliedSearch.trim() || undefined,
-      limit: 30,
-      offset: 0,
+      limit: COVER_REPORT_PAGE_SIZE,
+      offset: listOffset,
     }),
-    [appliedSearch, issueType, status],
+    [appliedSearch, issueType, listOffset, status],
   );
 
   const reportsQuery = useQuery({
     queryKey: ['admin-cover-reports', listParams],
     queryFn: () => api.listAdminCoverReports(listParams),
-    enabled: Boolean(accessToken) && role === 'ADMIN',
+    enabled:
+      Boolean(accessToken) &&
+      role === 'ADMIN' &&
+      (!focusReportId || !focusResolving),
   });
 
   const reports = reportsQuery.data?.items ?? [];
-  const showLoading = reportsQuery.isLoading;
+  const showLoading = focusResolving || reportsQuery.isLoading;
   const showError = reportsQuery.isError;
-  const showEmpty = reportsQuery.isSuccess && reports.length === 0;
+  const showEmpty =
+    !focusMissing && reportsQuery.isSuccess && reports.length === 0;
 
   return (
     <div className="space-y-6">
@@ -129,6 +208,13 @@ export default function AdminCatalogCoversPage() {
         </div>
       ) : null}
 
+      {focusMissing ? (
+        <p className="state-muted">
+          The linked cover report was not found. It may have been deleted or you
+          may not have access.
+        </p>
+      ) : null}
+
       {showEmpty ? (
         <p className="state-muted">No cover reports match these filters.</p>
       ) : null}
@@ -138,9 +224,13 @@ export default function AdminCatalogCoversPage() {
           <AdminCoverReportCard
             key={report.id}
             report={report}
+            highlighted={focusReportId === report.id}
             onChanged={async () => {
               await queryClient.invalidateQueries({
                 queryKey: ['admin-cover-reports'],
+              });
+              await queryClient.invalidateQueries({
+                queryKey: ['cover-reports'],
               });
               await queryClient.invalidateQueries({ queryKey: ['discovery'] });
               await queryClient.invalidateQueries({ queryKey: ['search'] });
@@ -149,6 +239,15 @@ export default function AdminCatalogCoversPage() {
               });
               await queryClient.invalidateQueries({
                 queryKey: ['stored-book'],
+              });
+              await queryClient.invalidateQueries({
+                queryKey: ['books', 'stored'],
+              });
+              await queryClient.invalidateQueries({
+                queryKey: ['recommendations'],
+              });
+              await queryClient.invalidateQueries({
+                queryKey: libraryKeys.all,
               });
             }}
           />
@@ -161,9 +260,11 @@ export default function AdminCatalogCoversPage() {
 function AdminCoverReportCard({
   report,
   onChanged,
+  highlighted = false,
 }: {
   report: CoverIssueReport;
   onChanged: () => Promise<void>;
+  highlighted?: boolean;
 }) {
   const book = report.book;
   const [overrideUrl, setOverrideUrl] = useState(
@@ -172,6 +273,14 @@ function AdminCoverReportCard({
   const [reviewNote, setReviewNote] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlighted) {
+      return;
+    }
+    const node = document.getElementById(`cover-report-${report.id}`);
+    node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [highlighted, report.id]);
 
   const reviewMutation = useMutation({
     mutationFn: (decision: 'APPROVE' | 'REJECT') =>
@@ -219,7 +328,14 @@ function AdminCoverReportCard({
   const busy = reviewMutation.isPending || overrideMutation.isPending;
 
   return (
-    <article className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+    <article
+      id={`cover-report-${report.id}`}
+      className={`rounded-2xl border bg-surface p-4 sm:p-5 ${
+        highlighted
+          ? 'border-accent ring-2 ring-accent/40'
+          : 'border-border'
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-2xl text-ink">

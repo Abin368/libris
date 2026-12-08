@@ -167,17 +167,25 @@ describe('BookCard', () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
-  it('exposes Report cover inside the overflow menu and opens the report flow', async () => {
+  it('exposes Report incorrect cover inside the overflow menu and opens the report flow', async () => {
     const user = userEvent.setup();
     render(<BookCard book={sampleBook} />);
 
     expect(screen.queryByTestId('report-dialog')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Report cover issue' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Report incorrect cover' }),
+    ).toBeNull();
     await user.click(
       screen.getByRole('button', {
         name: 'More actions for The Left Hand of Darkness',
       }),
     );
-    await user.click(screen.getByRole('menuitem', { name: 'Report cover' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Report incorrect cover' }),
+    );
     expect(screen.getByTestId('report-dialog')).toBeTruthy();
   });
 

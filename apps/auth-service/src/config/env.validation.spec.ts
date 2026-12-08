@@ -13,6 +13,12 @@ const { privateKey: p256PrivateKeyPem, publicKey: p256PublicKeyPem } =
     publicKeyEncoding: { type: 'spki', format: 'pem' },
   });
 
+const { privateKey: p256ServicePrivateKeyPem } = generateKeyPairSync('ec', {
+  namedCurve: 'prime256v1',
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+
 const { privateKey: p384PrivateKeyPem } = generateKeyPairSync('ec', {
   namedCurve: 'secp384r1',
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
@@ -138,5 +144,76 @@ describe('envValidationSchema (JWT / refresh settings)', () => {
     expect(value.JWT_ACCESS_TTL_SECONDS).toBe(600);
     expect(value.REFRESH_TOKEN_TTL_SECONDS).toBe(86_400);
     expect(value.REFRESH_COOKIE_PATH).toBe('/api/auth');
+  });
+
+  it('defaults S2S settings and allows empty local configuration', () => {
+    const { error, value } = validate();
+
+    expect(error).toBeUndefined();
+    expect(value.JWT_SERVICE_PRIVATE_KEY).toBe('');
+    expect(value.JWT_SERVICE_AUDIENCE).toBe('libris-internal');
+    expect(value.JWT_SERVICE_TTL_SECONDS).toBe(300);
+    expect(value.S2S_NOTIFICATION_CLIENT_ID).toBe('');
+  });
+
+  it('requires S2S private key and client credentials in production', () => {
+    const { error } = validate({
+      NODE_ENV: 'production',
+      JWT_SERVICE_PRIVATE_KEY: '',
+      S2S_NOTIFICATION_CLIENT_ID: '',
+      S2S_NOTIFICATION_CLIENT_SECRET_HASH: '',
+    });
+
+    expect(error?.message).toMatch(/JWT_SERVICE_PRIVATE_KEY|S2S_NOTIFICATION/);
+  });
+
+  it('accepts a valid S2S private key and SHA-256 client secret hash', () => {
+    const { error, value } = validate({
+      JWT_SERVICE_PRIVATE_KEY: p256ServicePrivateKeyPem,
+      S2S_NOTIFICATION_CLIENT_ID: 'notification-client',
+      S2S_NOTIFICATION_CLIENT_SECRET_HASH: 'a'.repeat(64),
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.JWT_SERVICE_PRIVATE_KEY).toContain('BEGIN PRIVATE KEY');
+    expect(value.S2S_NOTIFICATION_CLIENT_ID).toBe('notification-client');
+  });
+
+  it('rejects identical user and service private keys', () => {
+    const { error } = validate({
+      JWT_SERVICE_PRIVATE_KEY: p256PrivateKeyPem,
+      S2S_NOTIFICATION_CLIENT_ID: 'notification-client',
+      S2S_NOTIFICATION_CLIENT_SECRET_HASH: 'a'.repeat(64),
+    });
+
+    expect(error?.message).toMatch(
+      /JWT_SERVICE_PRIVATE_KEY must be distinct from JWT_ACCESS_PRIVATE_KEY/,
+    );
+    expect(error?.message).not.toMatch(/BEGIN PRIVATE KEY/);
+  });
+
+  it('rejects equivalent PEM formatting of the same service key as the user key', () => {
+    const reformatted = `  ${p256PrivateKeyPem.trim().replace(/\n/g, '\n\n  ')}  `;
+    const { error } = validate({
+      JWT_SERVICE_PRIVATE_KEY: reformatted,
+      S2S_NOTIFICATION_CLIENT_ID: 'notification-client',
+      S2S_NOTIFICATION_CLIENT_SECRET_HASH: 'a'.repeat(64),
+    });
+
+    expect(error?.message).toMatch(
+      /JWT_SERVICE_PRIVATE_KEY must be distinct from JWT_ACCESS_PRIVATE_KEY/,
+    );
+  });
+
+  it('accepts a distinct service key even when PEM whitespace differs', () => {
+    const reformatted = `  ${p256ServicePrivateKeyPem.trim().replace(/\n/g, '\n\n  ')}  `;
+    const { error, value } = validate({
+      JWT_SERVICE_PRIVATE_KEY: reformatted,
+      S2S_NOTIFICATION_CLIENT_ID: 'notification-client',
+      S2S_NOTIFICATION_CLIENT_SECRET_HASH: 'b'.repeat(64),
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.JWT_SERVICE_PRIVATE_KEY).toContain('BEGIN PRIVATE KEY');
   });
 });

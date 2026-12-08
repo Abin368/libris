@@ -17,6 +17,7 @@ enum NotificationType {
   REVIEW_PUBLISHED
   BOOK_COMPLETED
   READING_STARTED
+  COVER_ISSUE_REPORTED
 
   @@map("notification_type")
 }
@@ -26,6 +27,7 @@ enum NotificationResourceType {
   BOOK
   REVIEW
   LIBRARY_ENTRY
+  COVER_REPORT
 
   @@map("notification_resource_type")
 }

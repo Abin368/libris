@@ -2,13 +2,15 @@ export type NotificationType =
   | 'USER_FOLLOWED'
   | 'REVIEW_PUBLISHED'
   | 'BOOK_COMPLETED'
-  | 'READING_STARTED';
+  | 'READING_STARTED'
+  | 'COVER_ISSUE_REPORTED';
 
 export type NotificationResourceType =
   | 'USER'
   | 'BOOK'
   | 'REVIEW'
-  | 'LIBRARY_ENTRY';
+  | 'LIBRARY_ENTRY'
+  | 'COVER_REPORT';
 
 export interface NotificationItem {
   id: string;
@@ -41,6 +43,12 @@ export interface ListNotificationsParams {
 }
 
 export function notificationHref(item: NotificationItem): string | null {
+  if (item.type === 'COVER_ISSUE_REPORTED') {
+    if (item.resourceType === 'COVER_REPORT' && item.resourceId) {
+      return `/admin/catalog/covers?reportId=${encodeURIComponent(item.resourceId)}`;
+    }
+    return '/admin/catalog/covers';
+  }
   if (item.type === 'USER_FOLLOWED' && item.actorId) {
     return `/users/${item.actorId}`;
   }
@@ -54,6 +62,15 @@ export function notificationHref(item: NotificationItem): string | null {
     return `/users/${item.actorId}`;
   }
   return null;
+}
+
+/** Admin-portal-safe href; never points outside `/admin`. */
+export function adminNotificationHref(item: NotificationItem): string | null {
+  if (item.type === 'COVER_ISSUE_REPORTED') {
+    return notificationHref(item);
+  }
+  // Other types are social/user-circle; keep admins inside the portal.
+  return '/admin/notifications';
 }
 
 export function formatNotificationDate(iso: string): string {

@@ -174,7 +174,7 @@ export function BookCard({
                   items={[
                     {
                       id: 'report-cover',
-                      label: 'Report cover',
+                      label: 'Report incorrect cover',
                       onSelect: () => setReportOpen(true),
                     },
                   ]}

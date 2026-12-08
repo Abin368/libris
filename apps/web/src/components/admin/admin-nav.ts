@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookImage,
   LayoutDashboard,
   Shield,
@@ -10,6 +11,8 @@ export interface AdminNavItem {
   label: string;
   description: string;
   icon: LucideIcon;
+  /** When true, the sidebar may show an unread badge for this item. */
+  showUnreadBadge?: boolean;
 }
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
@@ -18,6 +21,13 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     label: 'Overview',
     description: 'Admin portal home',
     icon: LayoutDashboard,
+  },
+  {
+    href: '/admin/notifications',
+    label: 'Notifications',
+    description: 'Cover reports and admin alerts',
+    icon: Bell,
+    showUnreadBadge: true,
   },
   {
     href: '/admin/catalog/covers',

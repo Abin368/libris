@@ -20,3 +20,5 @@ process.env.BOOK_CATALOG_TIMEOUT_MS = '1000';
 
 process.env.JWT_ISSUER = 'libris-auth';
 process.env.JWT_AUDIENCE = 'libris-api';
+
+process.env.RECOMMENDATION_CONSUMER_ENABLED = 'false';

@@ -112,6 +112,34 @@ describe('AccessTokenService', () => {
     });
   });
 
+  it('continues to accept existing user JWTs that omit token_use', async () => {
+    const { token } = await service.issue(USER_ID, 'USER');
+    const claims = jwt.decode(token);
+    expect(claims).not.toHaveProperty('token_use');
+
+    await expect(service.verify(token)).resolves.toMatchObject({
+      sub: USER_ID,
+      role: 'USER',
+    });
+  });
+
+  it('rejects tokens that carry token_use=service on the user path', async () => {
+    const token = await jwt.signAsync(
+      { role: 'USER', token_use: 'service' },
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+        jwtid: '0192f5a0-0000-7000-8000-0000000000bb',
+        expiresIn: 900,
+      },
+    );
+
+    await expect(service.verify(token)).rejects.toThrow(/service tokens/i);
+  });
+
   it('rejects tampered, wrong-key, expired, unsigned, HS256, wrong-issuer and wrong-audience tokens', async () => {
     const { token } = await service.issue(USER_ID, 'USER');
     const [header, payload, signature] = token.split('.');

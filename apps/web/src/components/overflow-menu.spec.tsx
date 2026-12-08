@@ -16,7 +16,9 @@ describe('OverflowMenu', () => {
     render(
       <OverflowMenu
         label="More actions"
-        items={[{ id: 'report', label: 'Report cover', onSelect }]}
+        items={[
+          { id: 'report', label: 'Report incorrect cover', onSelect },
+        ]}
       />,
     );
 
@@ -25,7 +27,9 @@ describe('OverflowMenu', () => {
 
     await user.click(trigger);
     expect(screen.getByRole('menu')).toBeTruthy();
-    await user.click(screen.getByRole('menuitem', { name: 'Report cover' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Report incorrect cover' }),
+    );
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
 

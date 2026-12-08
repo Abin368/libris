@@ -59,13 +59,22 @@ export class AccessTokenService {
   /** Verifies signature, algorithm, issuer, audience and expiry; throws when invalid. */
   async verify(token: string): Promise<AccessTokenClaims> {
     const claims = await this.jwt.verifyAsync<
-      Omit<AccessTokenClaims, 'role'> & { role?: unknown }
+      Omit<AccessTokenClaims, 'role'> & {
+        role?: unknown;
+        token_use?: unknown;
+      }
     >(token, {
       publicKey: this.settings.jwtPublicKey,
       algorithms: [ALGORITHM],
       issuer: this.settings.jwtIssuer,
       audience: this.settings.jwtAudience,
     });
+
+    // Service tokens must never be accepted on user authentication paths.
+    // Existing user tokens omit `token_use` and continue to work.
+    if (claims.token_use === 'service') {
+      throw new Error('Service tokens are not valid user access tokens');
+    }
 
     // Older tokens may omit role; treat them as USER for compatibility.
     const role = isUserRole(claims.role) ? claims.role : 'USER';

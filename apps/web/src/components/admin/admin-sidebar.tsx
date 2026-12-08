@@ -9,12 +9,20 @@ import {
   ADMIN_NAV_ITEMS,
   isAdminNavActive,
 } from '@/components/admin/admin-nav';
+import { useUnreadNotificationCount } from '@/hooks/use-notifications';
 import { useAuthStore } from '@/stores/auth-store';
 
 export function AdminSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const logout = useAuthStore((state) => state.logout);
+  const role = useAuthStore((state) => state.role);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const unreadQuery = useUnreadNotificationCount({
+    enabled: Boolean(accessToken) && role === 'ADMIN',
+    refetchInterval: 60_000,
+  });
+  const unreadCount = unreadQuery.data?.count ?? 0;
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -50,8 +58,18 @@ export function AdminSidebar() {
               aria-hidden="true"
               strokeWidth={1.75}
             />
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold">{item.label}</span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="block text-sm font-semibold">{item.label}</span>
+                {item.showUnreadBadge && unreadCount > 0 ? (
+                  <span
+                    className="inline-flex min-w-5 items-center justify-center rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-canvas"
+                    aria-label={`${unreadCount} unread notifications`}
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                ) : null}
+              </span>
               <span className="mt-0.5 block text-xs text-muted">
                 {item.description}
               </span>

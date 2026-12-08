@@ -217,6 +217,9 @@ importers:
       '@prisma/client':
         specifier: 7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@24.19.4)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3))(typescript@6.0.3)
+      amqplib:
+        specifier: 2.4.3
+        version: 2.4.3
       joi:
         specifier: ^18.3.2
         version: 18.3.2
@@ -496,6 +499,9 @@ importers:
       '@prisma/client':
         specifier: 7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@24.19.4)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.2))(typescript@6.0.2)
+      amqplib:
+        specifier: ^2.4.3
+        version: 2.4.3
       joi:
         specifier: ^18.3.2
         version: 18.3.2

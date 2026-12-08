@@ -6,6 +6,7 @@ import {
   DEFAULT_JWT_ISSUER,
   DEFAULT_READING_SERVICE_TIMEOUT_MS,
   DEFAULT_RECOMMENDATION_CACHE_TTL_MS,
+  DEFAULT_RECOMMENDATION_CONSUMER_QUEUE,
   DEFAULT_RECOMMENDATION_DEFAULT_LIMIT,
   DEFAULT_RECOMMENDATION_MAX_LIMIT,
   DEFAULT_REVIEW_SERVICE_TIMEOUT_MS,
@@ -61,6 +62,25 @@ describe('envValidationSchema', () => {
   it('rejects a missing recommendation database URL', () => {
     const { error } = envValidationSchema.validate(
       validEnv({ RECOMMENDATION_DATABASE_URL: undefined }),
+    );
+    expect(error).toBeDefined();
+  });
+
+  it('accepts a valid configuration with consumer disabled', () => {
+    const { error, value } = envValidationSchema.validate(validEnv());
+    expect(error).toBeUndefined();
+    expect(value.RECOMMENDATION_CONSUMER_ENABLED).toBe(false);
+    expect(value.RECOMMENDATION_CONSUMER_QUEUE).toBe(
+      DEFAULT_RECOMMENDATION_CONSUMER_QUEUE,
+    );
+  });
+
+  it('requires RABBITMQ_URL when the consumer is enabled', () => {
+    const { error } = envValidationSchema.validate(
+      validEnv({
+        RECOMMENDATION_CONSUMER_ENABLED: true,
+        RABBITMQ_URL: undefined,
+      }),
     );
     expect(error).toBeDefined();
   });

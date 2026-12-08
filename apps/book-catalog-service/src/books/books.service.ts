@@ -15,6 +15,7 @@ import {
 import { isGoogleBooksError } from '../google-books/google-books.errors.js';
 import { GoogleBooksService } from '../google-books/google-books.service.js';
 import type { NormalizedGoogleBook } from '../google-books/google-books.types.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapWithConcurrency } from './books.concurrency.js';
 import {
@@ -31,7 +32,11 @@ import {
   selectDiscoveryBooks,
 } from './books.discovery-quality.js';
 import { rethrowAsGoogleBooksHttpException } from './books.errors.js';
-import { assertCoverImageUrl } from './cover-image-url.js';
+import {
+  assertCoverImageUrl,
+  effectiveCoverImageUrl,
+  withCoverOverrideCacheBust,
+} from './cover-image-url.js';
 import {
   parseExcludeVolumeIds,
   type DiscoveryBooksQuery,
@@ -62,6 +67,8 @@ import type {
 import type { SearchBooksQuery } from './dto/search-books.dto.js';
 import { TtlCache } from './discovery-cache.js';
 import { DiscoveryCacheSettings } from './discovery-cache.settings.js';
+import { toBookCoverUpdatedOutboxEvent } from './events/book-cover-updated.event.js';
+import { toCoverIssueReportedOutboxEvent } from './events/cover-issue-reported.event.js';
 
 type DiscoverySectionLoadResult = {
   id: string;
@@ -137,10 +144,16 @@ export class BooksService {
     @Inject(GoogleBooksService)
     private readonly googleBooks: GoogleBooksService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(OutboxWriterService)
+    private readonly outbox: OutboxWriterService,
     @Inject(DiscoveryCacheSettings)
     discoveryCacheSettings: DiscoveryCacheSettings,
   ) {
     this.discoveryCache = new TtlCache(discoveryCacheSettings.ttlMs);
+  }
+
+  invalidateDiscoveryCache(): void {
+    this.discoveryCache.clear();
   }
 
   /**
@@ -318,16 +331,34 @@ export class BooksService {
       );
     }
 
+    const book = await this.prisma.book.findUnique({
+      where: { id: bookId },
+      select: { title: true },
+    });
+
     try {
-      const created = await this.prisma.coverIssueReport.create({
-        data: {
-          bookId,
-          reporterUserId,
-          issueType: dto.issueType,
-          description: dto.description ?? null,
-          suggestedImageUrl: suggestedImageUrl ?? null,
-        },
-        select: COVER_REPORT_SELECT,
+      const created = await this.prisma.$transaction(async (tx) => {
+        const report = await tx.coverIssueReport.create({
+          data: {
+            bookId,
+            reporterUserId,
+            issueType: dto.issueType,
+            description: dto.description ?? null,
+            suggestedImageUrl: suggestedImageUrl ?? null,
+          },
+          select: COVER_REPORT_SELECT,
+        });
+        await this.outbox.enqueue(
+          tx,
+          toCoverIssueReportedOutboxEvent({
+            userId: reporterUserId,
+            bookId,
+            reportId: report.id,
+            issueType: dto.issueType,
+            bookTitle: book?.title ?? null,
+          }),
+        );
+        return report;
       });
       return toCoverIssueReportResponse(created);
     } catch (error) {
@@ -422,31 +453,54 @@ export class BooksService {
         ? CoverIssueStatus.APPROVED
         : CoverIssueStatus.REJECTED;
 
-    if (dto.decision === 'APPROVE' && dto.coverOverrideUrl !== undefined) {
-      const override =
-        dto.coverOverrideUrl === null
+    const overrideInput =
+      dto.decision === 'APPROVE' ? dto.coverOverrideUrl : undefined;
+    const coverOverrideUrl =
+      overrideInput === undefined
+        ? undefined
+        : overrideInput === null
           ? null
-          : assertCoverImageUrl(dto.coverOverrideUrl);
-      await this.prisma.book.update({
-        where: { id: report.bookId },
-        data: { coverOverrideUrl: override },
-        select: { id: true },
-      });
-    }
+          : withCoverOverrideCacheBust(assertCoverImageUrl(overrideInput));
 
-    const updated = await this.prisma.coverIssueReport.update({
-      where: { id: reportId },
-      data: {
-        status: nextStatus,
-        reviewedAt,
-        reviewedByUserId: reviewerUserId,
-        reviewNote: dto.reviewNote ?? null,
-      },
-      select: {
-        ...COVER_REPORT_SELECT,
-        book: { select: COVER_REPORT_BOOK_SELECT },
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (coverOverrideUrl !== undefined) {
+        const book = await tx.book.update({
+          where: { id: report.bookId },
+          data: { coverOverrideUrl },
+          select: BOOK_SELECT,
+        });
+        await this.outbox.enqueue(
+          tx,
+          toBookCoverUpdatedOutboxEvent({
+            bookId: book.id,
+            providerVolumeId: book.providerVolumeId,
+            coverImageUrl: effectiveCoverImageUrl(
+              book.coverImageUrl,
+              book.coverOverrideUrl,
+            ),
+            coverOverrideUrl: book.coverOverrideUrl,
+          }),
+        );
+      }
+
+      return tx.coverIssueReport.update({
+        where: { id: reportId },
+        data: {
+          status: nextStatus,
+          reviewedAt,
+          reviewedByUserId: reviewerUserId,
+          reviewNote: dto.reviewNote ?? null,
+        },
+        select: {
+          ...COVER_REPORT_SELECT,
+          book: { select: COVER_REPORT_BOOK_SELECT },
+        },
+      });
     });
+
+    if (coverOverrideUrl !== undefined) {
+      this.invalidateDiscoveryCache();
+    }
     return toCoverIssueReportResponse(updated);
   }
 
@@ -465,13 +519,29 @@ export class BooksService {
     const coverOverrideUrl =
       dto.coverOverrideUrl === null
         ? null
-        : assertCoverImageUrl(dto.coverOverrideUrl);
+        : withCoverOverrideCacheBust(assertCoverImageUrl(dto.coverOverrideUrl));
 
-    const updated = await this.prisma.book.update({
-      where: { id: bookId },
-      data: { coverOverrideUrl },
-      select: BOOK_SELECT,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const book = await tx.book.update({
+        where: { id: bookId },
+        data: { coverOverrideUrl },
+        select: BOOK_SELECT,
+      });
+      await this.outbox.enqueue(
+        tx,
+        toBookCoverUpdatedOutboxEvent({
+          bookId: book.id,
+          providerVolumeId: book.providerVolumeId,
+          coverImageUrl: effectiveCoverImageUrl(
+            book.coverImageUrl,
+            book.coverOverrideUrl,
+          ),
+          coverOverrideUrl: book.coverOverrideUrl,
+        }),
+      );
+      return book;
     });
+    this.invalidateDiscoveryCache();
     return toCoverOverrideResponse(updated);
   }
 

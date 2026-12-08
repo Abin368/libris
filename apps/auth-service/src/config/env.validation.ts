@@ -1,4 +1,4 @@
-import { createPrivateKey } from 'node:crypto';
+import { createPrivateKey, timingSafeEqual, type KeyObject } from 'node:crypto';
 
 import Joi from 'joi';
 
@@ -21,6 +21,15 @@ export interface EnvironmentVariables {
   JWT_ACCESS_TTL_SECONDS: number;
   REFRESH_TOKEN_TTL_SECONDS: number;
   REFRESH_COOKIE_PATH: string;
+
+  // Service-to-service JWTs (separate ES256 key pair from user access tokens)
+  JWT_SERVICE_PRIVATE_KEY: string;
+  JWT_SERVICE_AUDIENCE: string;
+  JWT_SERVICE_TTL_SECONDS: number;
+  S2S_NOTIFICATION_CLIENT_ID: string;
+  S2S_NOTIFICATION_CLIENT_SECRET_HASH: string;
+  S2S_TOKEN_MAX_REQUESTS_PER_IP: number;
+  S2S_TOKEN_REQUEST_WINDOW_SECONDS: number;
 
   // Password-reset OTP
   OTP_HASH_PEPPER: string;
@@ -51,18 +60,59 @@ export interface EnvironmentVariables {
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
+export const DEFAULT_JWT_SERVICE_AUDIENCE = 'libris-internal';
+export const DEFAULT_JWT_SERVICE_TTL_SECONDS = 300;
 
 const PLACEHOLDER_KEY_PATTERN = /change-me|example|dev-only/i;
 const REQUIRED_EC_CURVE = 'prime256v1';
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
 
 const POSTGRES_PROTOCOLS = ['postgres:', 'postgresql:'];
 
 /**
  * Normalizes a PEM key loaded from an environment variable, converting escaped
- * `\n` / `\r\n` sequences to real line breaks.
+ * `\n` / `\r\n` sequences to real line breaks and collapsing harmless PEM
+ * whitespace so formatting-only differences do not change key identity.
  */
 export function normalizePemKey(value: string): string {
-  return value.trim().replace(/\\r\\n|\\n/g, '\n');
+  return value
+    .trim()
+    .replace(/\\r\\n|\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .replace(/^[ \t]+|[ \t]+$/gm, '')
+    .replace(/\n{2,}/g, '\n');
+}
+
+/**
+ * Returns true when two private keys are cryptographically identical.
+ * Compares canonical PKCS#8 DER exports so PEM whitespace cannot bypass the check.
+ * Never logs or returns key material.
+ */
+export function privateKeysAreIdentical(
+  leftPem: string,
+  rightPem: string,
+): boolean {
+  let left: KeyObject;
+  let right: KeyObject;
+  try {
+    left = createPrivateKey({
+      key: normalizePemKey(leftPem),
+      format: 'pem',
+    });
+    right = createPrivateKey({
+      key: normalizePemKey(rightPem),
+      format: 'pem',
+    });
+  } catch {
+    return false;
+  }
+
+  const leftDer = left.export({ type: 'pkcs8', format: 'der' });
+  const rightDer = right.export({ type: 'pkcs8', format: 'der' });
+  if (leftDer.length !== rightDer.length) {
+    return false;
+  }
+  return timingSafeEqual(leftDer, rightDer);
 }
 
 /**
@@ -182,6 +232,33 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .pattern(/^\/\S*$/)
     .default('/auth'),
 
+  // Separate ES256 key for service tokens. Empty disables S2S in local/test;
+  // production requires a real key (never reuse JWT_ACCESS_PRIVATE_KEY).
+  JWT_SERVICE_PRIVATE_KEY: Joi.string().allow('').default(''),
+  JWT_SERVICE_AUDIENCE: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_JWT_SERVICE_AUDIENCE),
+  JWT_SERVICE_TTL_SECONDS: Joi.number()
+    .integer()
+    .min(30)
+    .max(900)
+    .default(DEFAULT_JWT_SERVICE_TTL_SECONDS),
+  S2S_NOTIFICATION_CLIENT_ID: Joi.string().trim().allow('').default(''),
+  // SHA-256 hex digest of the high-entropy client secret (never the secret).
+  S2S_NOTIFICATION_CLIENT_SECRET_HASH: Joi.string().allow('').default(''),
+  S2S_TOKEN_MAX_REQUESTS_PER_IP: Joi.number()
+    .integer()
+    .min(1)
+    .max(1000)
+    .default(30),
+  S2S_TOKEN_REQUEST_WINDOW_SECONDS: Joi.number()
+    .integer()
+    .min(60)
+    .max(86_400)
+    .default(900),
+
   OTP_HASH_PEPPER: Joi.string().min(32).max(256).required().messages({
     'string.min': '{{#label}} must be at least 32 characters',
   }),
@@ -253,10 +330,77 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
         return helpers.error('email.from');
       }
     }
+
+    const serviceKey = value.JWT_SERVICE_PRIVATE_KEY.trim();
+    if (serviceKey.length > 0) {
+      if (PLACEHOLDER_KEY_PATTERN.test(serviceKey)) {
+        return helpers.error('s2s.serviceKeyPlaceholder');
+      }
+      const keyResult = ecP256PrivateKey(serviceKey, helpers);
+      if (typeof keyResult !== 'string') {
+        return helpers.error('s2s.serviceKeyInvalid');
+      }
+      value.JWT_SERVICE_PRIVATE_KEY = keyResult;
+
+      // Service and user signing keys must be distinct. Compare canonical DER so
+      // PEM whitespace/formatting differences cannot bypass the check. Errors
+      // never include key material.
+      if (
+        privateKeysAreIdentical(
+          value.JWT_ACCESS_PRIVATE_KEY,
+          value.JWT_SERVICE_PRIVATE_KEY,
+        )
+      ) {
+        return helpers.error('s2s.serviceKeyReused');
+      }
+    }
+
+    const clientId = value.S2S_NOTIFICATION_CLIENT_ID.trim();
+    const secretHash = value.S2S_NOTIFICATION_CLIENT_SECRET_HASH.trim();
+    value.S2S_NOTIFICATION_CLIENT_ID = clientId;
+    value.S2S_NOTIFICATION_CLIENT_SECRET_HASH = secretHash;
+
+    if (secretHash.length > 0 && !SHA256_HEX_PATTERN.test(secretHash)) {
+      return helpers.error('s2s.secretHash');
+    }
+
+    if (value.NODE_ENV === 'production') {
+      if (serviceKey.length === 0) {
+        return helpers.error('s2s.serviceKeyRequired');
+      }
+      if (clientId.length === 0) {
+        return helpers.error('s2s.clientIdRequired');
+      }
+      if (secretHash.length === 0) {
+        return helpers.error('s2s.secretHashRequired');
+      }
+    }
+
+    // Client identity and secret hash must be configured together.
+    if ((clientId.length === 0) !== (secretHash.length === 0)) {
+      return helpers.error('s2s.clientPair');
+    }
+
     return value;
   })
   .messages({
     'email.resendKey':
       'RESEND_API_KEY is required when EMAIL_PROVIDER=resend',
     'email.from': 'EMAIL_FROM must be a valid sender when EMAIL_PROVIDER=resend',
+    's2s.serviceKeyRequired':
+      'JWT_SERVICE_PRIVATE_KEY is required in production',
+    's2s.clientIdRequired':
+      'S2S_NOTIFICATION_CLIENT_ID is required in production',
+    's2s.secretHashRequired':
+      'S2S_NOTIFICATION_CLIENT_SECRET_HASH is required in production',
+    's2s.secretHash':
+      'S2S_NOTIFICATION_CLIENT_SECRET_HASH must be a 64-character SHA-256 hex digest',
+    's2s.clientPair':
+      'S2S_NOTIFICATION_CLIENT_ID and S2S_NOTIFICATION_CLIENT_SECRET_HASH must both be set or both empty',
+    's2s.serviceKeyPlaceholder':
+      'JWT_SERVICE_PRIVATE_KEY must not be a placeholder or dev value',
+    's2s.serviceKeyInvalid':
+      'JWT_SERVICE_PRIVATE_KEY must be a valid EC P-256 (prime256v1) private key in PEM format',
+    's2s.serviceKeyReused':
+      'JWT_SERVICE_PRIVATE_KEY must be distinct from JWT_ACCESS_PRIVATE_KEY',
   });

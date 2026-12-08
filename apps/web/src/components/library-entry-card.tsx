@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { BookCover } from '@/components/book-cover';
 import { OverflowMenu } from '@/components/overflow-menu';
+import { ReportCoverIssueDialog } from '@/components/report-cover-issue-dialog';
 import {
   useRemoveLibraryEntry,
   useUpdateLibraryProgress,
@@ -42,6 +43,7 @@ export function LibraryEntryCard({
   const [pageDraft, setPageDraft] = useState(String(entry.currentPage));
   const [message, setMessage] = useState<string | null>(null);
   const [progressOpen, setProgressOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     setPageDraft(String(entry.currentPage));
@@ -143,6 +145,13 @@ export function LibraryEntryCard({
         },
       }),
     ),
+    {
+      id: 'report-cover',
+      label: 'Report incorrect cover',
+      onSelect: () => {
+        setReportOpen(true);
+      },
+    },
     {
       id: 'remove',
       label: 'Remove from library',
@@ -265,6 +274,14 @@ export function LibraryEntryCard({
           ) : null}
         </div>
       </div>
+
+      <ReportCoverIssueDialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        bookTitle={title}
+        catalogBookId={entry.bookId}
+        providerVolumeId={book?.providerVolumeId}
+      />
     </article>
   );
 }

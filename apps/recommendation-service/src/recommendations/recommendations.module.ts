@@ -18,5 +18,6 @@ import { RecommendationsService } from './recommendations.service.js';
   ],
   controllers: [RecommendationsController],
   providers: [RecommendationSettings, CacheService, RecommendationsService],
+  exports: [CacheService],
 })
 export class RecommendationsModule {}

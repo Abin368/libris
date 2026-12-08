@@ -491,4 +491,22 @@ describe('AuthService', () => {
       expect(JSON.stringify(result)).not.toMatch(/password/i);
     });
   });
+
+  describe('listAdminDirectory', () => {
+    it('returns only id and email for administrators', async () => {
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'admin-1', email: 'a@example.com' },
+      ]);
+
+      const result = await service.listAdminDirectory();
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: { role: 'ADMIN' },
+        select: { id: true, email: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(result).toEqual([{ id: 'admin-1', email: 'a@example.com' }]);
+      expect(JSON.stringify(result)).not.toMatch(/password|role|oauth|refresh/i);
+    });
+  });
 });

@@ -27,6 +27,8 @@ Copy `apps/recommendation-service/.env.example` to
 | `*_TIMEOUT_MS` | Upstream HTTP timeouts (graceful degradation on failure) |
 | `RECOMMENDATION_CACHE_TTL_MS` | Cache TTL (default 5 minutes) |
 | `RECOMMENDATION_DEFAULT_LIMIT` / `RECOMMENDATION_MAX_LIMIT` | Pagination defaults |
+| `RECOMMENDATION_CONSUMER_ENABLED` | Consume `BookCoverUpdated.v1` from RabbitMQ (default `false`) |
+| `RABBITMQ_*` / `RECOMMENDATION_CONSUMER_*` | Broker URL, exchange, queue, DLQ, prefetch, retries (see `.env.example`) |
 
 ### Database creation (awaiting approval)
 
@@ -61,13 +63,19 @@ Startup:
 pnpm --filter recommendation-service dev
 ```
 
-### Data freshness (no event consumer in this milestone)
+### Data freshness
 
 Recommendations are generated on request from upstream HTTP APIs and cached
-for `RECOMMENDATION_CACHE_TTL_MS` (default 5 minutes). `POST /recommendations/refresh`
-clears the caller's cache. Event consumption was deferred because rating-only
-review changes and library deletes currently emit no outbox events; pull APIs
-remain the reliable source of truth for Milestone 10.
+for `RECOMMENDATION_CACHE_TTL_MS` (default 5 minutes). Cached list payloads
+include `coverImageUrl` per item. `POST /recommendations/refresh` clears the
+caller's cache only.
+
+When `RECOMMENDATION_CONSUMER_ENABLED=true`, the service binds
+`BookCoverUpdated.v1` from the shared `libris.events` topic exchange (emitted
+by book-catalog-service after admin cover overrides) and clears **all**
+recommendation cache rows so no client keeps a stale cover URL. Other domain
+events are still not consumed; upstream pull APIs remain authoritative for
+library and rating signals.
 
 ## Scoring model
 

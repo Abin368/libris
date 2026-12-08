@@ -7,6 +7,7 @@ import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { GoogleBooksModule } from './google-books/google-books.module.js';
 import { HealthModule } from './health/health.module.js';
+import { OutboxPublisherModule } from './outbox/outbox-publisher.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
@@ -21,6 +22,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
     HealthModule,
     GoogleBooksModule,
     BooksModule,
+    // Starts itself only when OUTBOX_PUBLISHER_ENABLED=true.
+    OutboxPublisherModule,
   ],
   providers: [
     // Global so it also applies when the app is built from AppModule in tests.

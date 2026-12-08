@@ -17,15 +17,21 @@ export class AccessTokenVerifier {
   ) {}
 
   async verify(token: string): Promise<AuthenticatedUser> {
-    const claims = await this.jwt.verifyAsync<{ sub?: unknown; exp?: unknown }>(
-      token,
-      {
-        publicKey: this.settings.jwtPublicKey,
-        algorithms: [ALGORITHM],
-        issuer: this.settings.jwtIssuer,
-        audience: this.settings.jwtAudience,
-      },
-    );
+    const claims = await this.jwt.verifyAsync<{
+      sub?: unknown;
+      exp?: unknown;
+      token_use?: unknown;
+    }>(token, {
+      publicKey: this.settings.jwtPublicKey,
+      algorithms: [ALGORITHM],
+      issuer: this.settings.jwtIssuer,
+      audience: this.settings.jwtAudience,
+    });
+
+    // Service tokens must never authenticate user-facing endpoints.
+    if (claims.token_use === 'service') {
+      throw new Error('Service tokens are not valid user access tokens');
+    }
 
     if (typeof claims.exp !== 'number') {
       throw new Error('Token has no expiry');

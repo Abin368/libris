@@ -41,6 +41,7 @@ The Auth Service stores its data in the `auth_db` PostgreSQL database through
 - Generated client: `src/generated/prisma` (git-ignored, created by `prisma generate`; also runs on `pnpm install`).
 - Runtime: `PrismaModule` / `PrismaService` in `src/prisma/` (one shared client, connected on module init and disconnected on shutdown). Import `PrismaModule` in a feature module and inject `PrismaService`.
 - Password-reset OTP + Google OAuth setup: [`docs/AUTH_PASSWORD_RESET_AND_GOOGLE_OAUTH.md`](./docs/AUTH_PASSWORD_RESET_AND_GOOGLE_OAUTH.md).
+- Service-to-service authentication (service JWTs + internal admin directory): [`docs/S2S_AUTHENTICATION.md`](./docs/S2S_AUTHENTICATION.md).
 
 ### Local connection settings
 

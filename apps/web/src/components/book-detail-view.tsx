@@ -305,7 +305,7 @@ export function BookDetailView({ book }: { book: DetailBook }) {
               onClick={() => setReportOpen(true)}
               className="btn-ghost w-full sm:w-auto"
             >
-              Report cover issue
+              Report incorrect cover
             </button>
 
             {message ? (

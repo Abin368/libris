@@ -9,6 +9,7 @@ import { HealthController } from './health/health.controller.js';
 import { NotificationConsumerModule } from './messaging/notification-consumer.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ServiceAuthModule } from './s2s/service-auth.module.js';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     AuthModule,
+    ServiceAuthModule,
     NotificationsModule,
     NotificationConsumerModule,
   ],

@@ -7,6 +7,7 @@ import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { HealthController } from './health/health.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RecommendationConsumerModule } from './messaging/recommendation-consumer.module.js';
 import { RecommendationsModule } from './recommendations/recommendations.module.js';
 
 @Module({
@@ -19,6 +20,7 @@ import { RecommendationsModule } from './recommendations/recommendations.module.
     PrismaModule,
     AuthModule,
     RecommendationsModule,
+    RecommendationConsumerModule,
   ],
   controllers: [HealthController],
   providers: [

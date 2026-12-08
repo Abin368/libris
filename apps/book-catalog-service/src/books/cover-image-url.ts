@@ -33,6 +33,21 @@ export function effectiveCoverImageUrl(
 }
 
 /**
+ * Appends a cache-busting query param to an admin override URL so browsers/CDNs
+ * do not keep serving a previous image at the same path. Never used for raw
+ * provider covers.
+ */
+export function withCoverOverrideCacheBust(url: string): string {
+  const parsed = new URL(url);
+  parsed.searchParams.set('librisCover', Date.now().toString(36));
+  const next = parsed.toString();
+  if (next.length > MAX_LENGTH) {
+    return url;
+  }
+  return next;
+}
+
+/**
  * Validates and normalizes a cover image URL for storage. Rejects credentials,
  * non-http(s) schemes, localhost/private hosts, and vague non-image URLs.
  */

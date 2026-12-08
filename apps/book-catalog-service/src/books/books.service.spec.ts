@@ -11,6 +11,7 @@ import { BookProvider, Prisma } from '../generated/prisma/client.js';
 import { GoogleBooksError } from '../google-books/google-books.errors.js';
 import type { GoogleBooksService } from '../google-books/google-books.service.js';
 import type { NormalizedGoogleBook } from '../google-books/google-books.types.js';
+import type { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_DISCOVERY_SECTIONS } from './books.discovery.js';
 import { BooksService } from './books.service.js';
@@ -99,6 +100,7 @@ describe('BooksService', () => {
       count: ReturnType<typeof vi.fn>;
     };
   };
+  let outbox: { enqueue: ReturnType<typeof vi.fn> };
   let service: BooksService;
 
   beforeEach(() => {
@@ -122,10 +124,17 @@ describe('BooksService', () => {
         update: vi.fn(),
         count: vi.fn().mockResolvedValue(0),
       },
+      $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) =>
+        fn(prisma as unknown as typeof prisma),
+      ),
+    };
+    outbox = {
+      enqueue: vi.fn().mockResolvedValue({ id: '0192f5a0-0000-7000-8000-0000000000ee' }),
     };
     service = new BooksService(
       googleBooks as unknown as GoogleBooksService,
       prisma as unknown as PrismaService,
+      outbox as unknown as OutboxWriterService,
       { ttlMs: 60_000 } as DiscoveryCacheSettings,
     );
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -698,7 +707,9 @@ describe('BooksService', () => {
 
   describe('cover reports', () => {
     it('creates a report for an existing bookId', async () => {
-      prisma.book.findUnique.mockResolvedValue({ id: sampleStoredBook().id });
+      prisma.book.findUnique
+        .mockResolvedValueOnce({ id: sampleStoredBook().id })
+        .mockResolvedValueOnce({ title: 'Dune' });
       prisma.coverIssueReport.create.mockResolvedValue(sampleReport());
 
       const result = await service.createCoverReport(USER_ID, {
@@ -712,6 +723,8 @@ describe('BooksService', () => {
         reporterUserId: USER_ID,
         status: 'PENDING',
       });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(outbox.enqueue).toHaveBeenCalledTimes(1);
       expect(googleBooks.getVolume).not.toHaveBeenCalled();
     });
 
@@ -745,6 +758,8 @@ describe('BooksService', () => {
         }),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(prisma.coverIssueReport.create).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(outbox.enqueue).not.toHaveBeenCalled();
     });
 
     it('lists only the current user reports', async () => {
@@ -807,7 +822,9 @@ describe('BooksService', () => {
       expect(prisma.book.update).toHaveBeenCalledWith(
         expect.objectContaining({
           data: {
-            coverOverrideUrl: 'https://cdn.example.com/override.jpg',
+            coverOverrideUrl: expect.stringMatching(
+              /^https:\/\/cdn\.example\.com\/override\.jpg\?librisCover=/,
+            ),
           },
         }),
       );
@@ -843,13 +860,27 @@ describe('BooksService', () => {
           coverOverrideUrl: 'https://cdn.example.com/override.jpg',
         }),
       );
+      const clearSpy = vi.spyOn(service, 'invalidateDiscoveryCache');
 
       const set = await service.setCoverOverride(sampleStoredBook().id, {
         coverOverrideUrl: 'https://cdn.example.com/override.jpg',
       });
+      expect(prisma.book.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            coverOverrideUrl: expect.stringMatching(
+              /^https:\/\/cdn\.example\.com\/override\.jpg\?librisCover=/,
+            ),
+          },
+        }),
+      );
+      // Response uses the mocked persisted row (without the bust query).
       expect(set.book.coverImageUrl).toBe(
         'https://cdn.example.com/override.jpg',
       );
+      expect(prisma.$transaction).toHaveBeenCalled();
+      expect(outbox.enqueue).toHaveBeenCalled();
+      expect(clearSpy).toHaveBeenCalled();
 
       prisma.book.update.mockResolvedValue(
         sampleStoredBook({ coverOverrideUrl: null }),

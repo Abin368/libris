@@ -16,3 +16,5 @@ process.env.BOOK_DATABASE_URL =
 
 process.env.JWT_ISSUER = 'libris-auth';
 process.env.JWT_AUDIENCE = 'libris-api';
+
+delete process.env.OUTBOX_PUBLISHER_ENABLED;

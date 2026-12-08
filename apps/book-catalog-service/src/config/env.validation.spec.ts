@@ -9,9 +9,12 @@ import {
   DEFAULT_GOOGLE_BOOKS_TIMEOUT_MS,
   DEFAULT_JWT_AUDIENCE,
   DEFAULT_JWT_ISSUER,
+  DEFAULT_RABBITMQ_EXCHANGE,
   envValidationSchema,
   normalizePemKey,
 } from './env.validation.js';
+
+const RABBITMQ_URL_VALUE = 'amqp://user:rabbitpw@localhost:5672';
 
 const URL_VALUE = 'postgresql://user:pw@localhost:5435/book_db?schema=public';
 const { publicKeyPem: PUBLIC_KEY } = generateTestKeyPair();
@@ -282,4 +285,45 @@ describe('envValidationSchema (Google Books settings)', () => {
       ).toBeDefined();
     },
   );
+});
+
+describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
+  it('leaves the publisher off by default with outbox defaults', () => {
+    const { error, value } = validate();
+
+    expect(error).toBeUndefined();
+    expect(value.OUTBOX_PUBLISHER_ENABLED).toBe(false);
+    expect(value.RABBITMQ_EXCHANGE).toBe(DEFAULT_RABBITMQ_EXCHANGE);
+    expect(value.OUTBOX_BATCH_SIZE).toBe(50);
+  });
+
+  it('requires RABBITMQ_URL when OUTBOX_PUBLISHER_ENABLED is true', () => {
+    const { error } = validate({
+      OUTBOX_PUBLISHER_ENABLED: true,
+      RABBITMQ_URL: undefined,
+    });
+
+    expect(error?.message).toContain('"RABBITMQ_URL" is required');
+  });
+
+  it('accepts a valid RabbitMQ URL when the publisher is enabled', () => {
+    const { error, value } = validate({
+      OUTBOX_PUBLISHER_ENABLED: true,
+      RABBITMQ_URL: RABBITMQ_URL_VALUE,
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.RABBITMQ_URL).toBe(RABBITMQ_URL_VALUE);
+  });
+
+  it('rejects publish timeout not below lease', () => {
+    const { error } = validate({
+      OUTBOX_LEASE_MS: 10_000,
+      OUTBOX_PUBLISH_TIMEOUT_MS: 10_000,
+    });
+
+    expect(error?.message).toContain(
+      '"OUTBOX_PUBLISH_TIMEOUT_MS" must be less than OUTBOX_LEASE_MS',
+    );
+  });
 });

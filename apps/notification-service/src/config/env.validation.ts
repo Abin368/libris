@@ -11,6 +11,13 @@ export interface EnvironmentVariables {
   JWT_ISSUER: string;
   JWT_AUDIENCE: string;
 
+  // Service-to-service authentication (Auth Service internal network only).
+  // Notification does not verify service JWTs; Auth Service does.
+  AUTH_SERVICE_URL: string;
+  AUTH_SERVICE_TIMEOUT_MS: number;
+  S2S_CLIENT_ID: string;
+  S2S_CLIENT_SECRET: string;
+
   RABBITMQ_URL: string;
   RABBITMQ_EXCHANGE: string;
   RABBITMQ_HEARTBEAT: number;
@@ -19,10 +26,14 @@ export interface EnvironmentVariables {
   NOTIFICATION_CONSUMER_DLQ: string;
   NOTIFICATION_CONSUMER_PREFETCH: number;
   NOTIFICATION_CONSUMER_MAX_RETRIES: number;
+  NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS: number;
+  NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS: number;
+  NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
+export const DEFAULT_AUTH_SERVICE_TIMEOUT_MS = 3000;
 export const DEFAULT_RABBITMQ_EXCHANGE = 'libris.events';
 export const DEFAULT_NOTIFICATION_CONSUMER_QUEUE =
   'notification-service.notifications';
@@ -31,6 +42,24 @@ export const DEFAULT_NOTIFICATION_CONSUMER_DLQ =
 export const DEFAULT_RABBITMQ_HEARTBEAT = 60;
 export const DEFAULT_NOTIFICATION_CONSUMER_PREFETCH = 10;
 export const DEFAULT_NOTIFICATION_CONSUMER_MAX_RETRIES = 5;
+export const DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS = 1_000;
+export const DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS = 30_000;
+export const DEFAULT_NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS = 10_000;
+
+const reconnectMaxNotBelowBase = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const base = (
+    helpers.state.ancestors[0] as {
+      NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS?: number;
+    }
+  ).NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('notification.reconnectMaxBelowBase');
+  }
+  return value;
+};
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
@@ -101,6 +130,28 @@ const amqpUrl = (value: string, helpers: Joi.CustomHelpers) => {
   return value;
 };
 
+const optionalAbsoluteHttpUrl = Joi.string()
+  .allow('')
+  .default('')
+  .custom((value: string, helpers) => {
+    if (value === '') {
+      return value;
+    }
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        return helpers.error('any.invalid');
+      }
+      // Never point S2S traffic at a public API gateway path prefix.
+      if (url.pathname.includes('/api/')) {
+        return helpers.error('s2s.gatewayUrl');
+      }
+      return value.replace(/\/$/, '');
+    } catch {
+      return helpers.error('any.invalid');
+    }
+  });
+
 export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
   NODE_ENV: Joi.string()
     .valid('development', 'test', 'production')
@@ -129,6 +180,15 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(1)
     .max(255)
     .default(DEFAULT_JWT_AUDIENCE),
+
+  AUTH_SERVICE_URL: optionalAbsoluteHttpUrl,
+  AUTH_SERVICE_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(30_000)
+    .default(DEFAULT_AUTH_SERVICE_TIMEOUT_MS),
+  S2S_CLIENT_ID: Joi.string().trim().allow('').default(''),
+  S2S_CLIENT_SECRET: Joi.string().allow('').default(''),
 
   NOTIFICATION_CONSUMER_ENABLED: Joi.boolean().default(false),
 
@@ -174,4 +234,57 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(0)
     .max(50)
     .default(DEFAULT_NOTIFICATION_CONSUMER_MAX_RETRIES),
-});
+  NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS),
+  NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(600_000)
+    .custom(reconnectMaxNotBelowBase)
+    .default(DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS)
+    .messages({
+      'notification.reconnectMaxBelowBase':
+        '{{#label}} must be greater than or equal to NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS',
+    }),
+  NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(300_000)
+    .default(DEFAULT_NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS),
+})
+  .custom((value: EnvironmentVariables, helpers) => {
+    const authUrl = value.AUTH_SERVICE_URL.trim();
+    const clientId = value.S2S_CLIENT_ID.trim();
+    const clientSecret = value.S2S_CLIENT_SECRET;
+
+    value.AUTH_SERVICE_URL = authUrl;
+    value.S2S_CLIENT_ID = clientId;
+
+    const anyConfigured =
+      authUrl.length > 0 || clientId.length > 0 || clientSecret.length > 0;
+    const allConfigured =
+      authUrl.length > 0 && clientId.length > 0 && clientSecret.length > 0;
+
+    if (anyConfigured && !allConfigured) {
+      return helpers.error('s2s.incomplete');
+    }
+
+    if (value.NODE_ENV === 'production' && !allConfigured) {
+      return helpers.error('s2s.required');
+    }
+
+    return value;
+  })
+  .messages({
+    's2s.gatewayUrl':
+      'AUTH_SERVICE_URL must point at Auth Service directly, not an /api/ gateway path',
+    's2s.incomplete':
+      'AUTH_SERVICE_URL, S2S_CLIENT_ID and S2S_CLIENT_SECRET must all be set together',
+    's2s.required':
+      'S2S Auth Service settings are required in production',
+    'jwt.invalidKey':
+      '{{#label}} must be a valid EC P-256 (prime256v1) public key in PEM format',
+  });

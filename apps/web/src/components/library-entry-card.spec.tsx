@@ -29,6 +29,17 @@ vi.mock('@/hooks/use-library', () => ({
   }),
 }));
 
+vi.mock('@/components/report-cover-issue-dialog', () => ({
+  ReportCoverIssueDialog: ({
+    open,
+    bookTitle,
+  }: {
+    open: boolean;
+    bookTitle: string;
+  }) =>
+    open ? <div data-testid="report-dialog">{bookTitle}</div> : null,
+}));
+
 vi.mock('next/image', () => ({
   default: (props: { alt: string }) => (
     // eslint-disable-next-line @next/next/no-img-element
@@ -163,5 +174,23 @@ describe('LibraryEntryCard', () => {
       screen.getByRole('menuitem', { name: 'Remove from library' }),
     );
     expect(removeEntry).toHaveBeenCalledWith('entry-1');
+  });
+
+  it('exposes Report incorrect cover in the overflow menu', async () => {
+    const user = userEvent.setup();
+    render(
+      <LibraryEntryCard
+        entry={entry()}
+        book={book}
+        bookLoading={false}
+      />,
+    );
+
+    expect(screen.queryByTestId('report-dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /More actions for Dune/i }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Report incorrect cover' }),
+    );
+    expect(screen.getByTestId('report-dialog')).toBeTruthy();
   });
 });

@@ -3,6 +3,9 @@ import {
   DEFAULT_JWT_AUDIENCE,
   DEFAULT_JWT_ISSUER,
   DEFAULT_NOTIFICATION_CONSUMER_QUEUE,
+  DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS,
+  DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS,
+  DEFAULT_NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS,
   envValidationSchema,
 } from './env.validation.js';
 
@@ -29,6 +32,25 @@ describe('notification-service envValidationSchema', () => {
     expect(value.NOTIFICATION_CONSUMER_QUEUE).toBe(
       DEFAULT_NOTIFICATION_CONSUMER_QUEUE,
     );
+    expect(value.NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS).toBe(
+      DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS,
+    );
+    expect(value.NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS).toBe(
+      DEFAULT_NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS,
+    );
+    expect(value.NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS).toBe(
+      DEFAULT_NOTIFICATION_CONSUMER_SHUTDOWN_TIMEOUT_MS,
+    );
+  });
+
+  it('rejects reconnect max below reconnect base', () => {
+    const { error } = envValidationSchema.validate(
+      validEnv({
+        NOTIFICATION_CONSUMER_RECONNECT_BASE_DELAY_MS: 5_000,
+        NOTIFICATION_CONSUMER_RECONNECT_MAX_DELAY_MS: 1_000,
+      }),
+    );
+    expect(error?.message).toMatch(/RECONNECT_MAX_DELAY_MS/i);
   });
 
   it('requires RABBITMQ_URL when the consumer is enabled', () => {
@@ -60,5 +82,57 @@ describe('notification-service envValidationSchema', () => {
       }),
     );
     expect(error).toBeDefined();
+  });
+
+  it('allows empty S2S settings outside production', () => {
+    const { error, value } = envValidationSchema.validate(validEnv());
+    expect(error).toBeUndefined();
+    expect(value.AUTH_SERVICE_URL).toBe('');
+    expect(value.S2S_CLIENT_ID).toBe('');
+    expect(value.S2S_CLIENT_SECRET).toBe('');
+  });
+
+  it('accepts complete S2S settings without a service public key', () => {
+    const { error, value } = envValidationSchema.validate(
+      validEnv({
+        AUTH_SERVICE_URL: 'http://127.0.0.1:3001',
+        S2S_CLIENT_ID: 'notification-client',
+        S2S_CLIENT_SECRET: 'super-secret-value',
+      }),
+    );
+    expect(error).toBeUndefined();
+    expect(value.AUTH_SERVICE_URL).toBe('http://127.0.0.1:3001');
+    expect(value.S2S_CLIENT_ID).toBe('notification-client');
+    expect(value).not.toHaveProperty('JWT_SERVICE_PUBLIC_KEY');
+    expect(value).not.toHaveProperty('JWT_SERVICE_AUDIENCE');
+  });
+
+  it('rejects AUTH_SERVICE_URL that points at an /api/ gateway path', () => {
+    const { error } = envValidationSchema.validate(
+      validEnv({
+        AUTH_SERVICE_URL: 'http://localhost:3000/api/auth',
+        S2S_CLIENT_ID: 'client',
+        S2S_CLIENT_SECRET: 'secret',
+      }),
+    );
+    expect(error?.message).toMatch(/gateway/i);
+  });
+
+  it('requires complete S2S settings when any one is set', () => {
+    const { error } = envValidationSchema.validate(
+      validEnv({
+        AUTH_SERVICE_URL: 'http://127.0.0.1:3001',
+      }),
+    );
+    expect(error?.message).toMatch(/together/i);
+  });
+
+  it('requires S2S settings in production', () => {
+    const { error } = envValidationSchema.validate(
+      validEnv({
+        NODE_ENV: 'production',
+      }),
+    );
+    expect(error?.message).toMatch(/S2S Auth Service settings are required/i);
   });
 });

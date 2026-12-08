@@ -77,6 +77,25 @@ describe('AccessTokenGuard', () => {
     expect(request.user).toEqual({ id: USER_ID, role: 'USER' });
   });
 
+  it('rejects a service token on user-protected endpoints', async () => {
+    const serviceToken = jwt.sign(
+      { role: 'USER', token_use: 'service' },
+      {
+        privateKey,
+        algorithm: 'ES256',
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        subject: USER_ID,
+        jwtid: '0192f5a0-0000-7000-8000-0000000000ef',
+        expiresIn: 300,
+      },
+    );
+
+    await expect(
+      guard.canActivate(contextFor(requestWith(`Bearer ${serviceToken}`))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it('attaches ADMIN when the token carries that role', async () => {
     const token = (await accessTokens.issue(USER_ID, 'ADMIN')).token;
     const request = requestWith(`Bearer ${token}`);
