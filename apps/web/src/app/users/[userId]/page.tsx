@@ -118,6 +118,12 @@ export default function UserProfilePage() {
                   {profile.bio}
                 </p>
               ) : null}
+              {isSelf && profile.librisId ? (
+                <p className="text-sm text-ink/55">
+                  Libris ID{' '}
+                  <span className="font-mono text-ink/80">{profile.librisId}</span>
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-4 text-sm">
                 <Link
                   href={`/users/${userId}/followers`}

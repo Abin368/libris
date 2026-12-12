@@ -20,6 +20,7 @@ import type {
   ListCoverReportsParams,
   ListLibraryParams,
   ProfileResponse,
+  PublicProfileResponse,
   ProviderBook,
   RatingSummary,
   ReadingStatus,
@@ -591,7 +592,7 @@ export const api = {
   },
 
   getUserProfile(userId: string) {
-    return apiFetch<ProfileResponse>(
+    return apiFetch<PublicProfileResponse>(
       `/api/users/${encodeURIComponent(userId)}`,
     );
   },

@@ -308,9 +308,27 @@ describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
       expect(error?.message).toContain('"RABBITMQ_URL" is required');
     });
 
+    it('is required when the provisioning consumer is enabled', () => {
+      const { error } = validate({
+        PROFILE_PROVISIONING_CONSUMER_ENABLED: 'true',
+        RABBITMQ_URL: undefined,
+      });
+
+      expect(error?.message).toContain('"RABBITMQ_URL" is required');
+    });
+
     it('rejects an empty value when the publisher is enabled', () => {
       expect(
         validate({ OUTBOX_PUBLISHER_ENABLED: true, RABBITMQ_URL: '' }).error,
+      ).toBeDefined();
+    });
+
+    it('rejects an empty value when the provisioning consumer is enabled', () => {
+      expect(
+        validate({
+          PROFILE_PROVISIONING_CONSUMER_ENABLED: true,
+          RABBITMQ_URL: '',
+        }).error,
       ).toBeDefined();
     });
 

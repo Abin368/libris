@@ -15,17 +15,24 @@ import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import {
   type BatchProfilesDto,
-  type BatchProfilesResponse,
   batchProfilesSchema,
 } from './dto/batch-profiles.dto.js';
+import {
+  type LibrisIdParam,
+  librisIdParamSchema,
+} from './dto/libris-id-param.dto.js';
+import {
+  type MeProfileResponse,
+  toMeProfileResponse,
+} from './dto/me-profile-response.dto.js';
 import {
   type UserIdParam,
   userIdParamSchema,
 } from './dto/profile-params.dto.js';
 import {
-  type ProfileResponse,
-  toProfileResponse,
-} from './dto/profile-response.dto.js';
+  type PublicProfileResponse,
+  toPublicProfileResponse,
+} from './dto/public-profile-response.dto.js';
 import {
   type UpdateProfileDto,
   updateProfileSchema,
@@ -48,8 +55,8 @@ export class ProfilesController {
   @Header('Cache-Control', 'no-store')
   async getMe(
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<ProfileResponse> {
-    return toProfileResponse(await this.profiles.getOrCreate(user.id));
+  ): Promise<MeProfileResponse> {
+    return toMeProfileResponse(await this.profiles.getOrCreate(user.id));
   }
 
   @Patch('me')
@@ -57,8 +64,8 @@ export class ProfilesController {
   async updateMe(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: updateProfileSchema }) dto: UpdateProfileDto,
-  ): Promise<ProfileResponse> {
-    return toProfileResponse(await this.profiles.update(user.id, dto));
+  ): Promise<MeProfileResponse> {
+    return toMeProfileResponse(await this.profiles.update(user.id, dto));
   }
 
   @Post('batch')
@@ -66,16 +73,26 @@ export class ProfilesController {
   @Header('Cache-Control', 'no-store')
   async batch(
     @Body({ schema: batchProfilesSchema }) dto: BatchProfilesDto,
-  ): Promise<BatchProfilesResponse> {
+  ): Promise<{ items: PublicProfileResponse[] }> {
     const records = await this.profiles.getManyByIds(dto.ids);
-    return { items: records.map(toProfileResponse) };
+    return { items: records.map(toPublicProfileResponse) };
+  }
+
+  @Get('by-libris-id/:librisId')
+  @Header('Cache-Control', 'no-store')
+  async getByLibrisId(
+    @Param('librisId', { schema: librisIdParamSchema }) suffix: LibrisIdParam,
+  ): Promise<PublicProfileResponse> {
+    return toPublicProfileResponse(
+      await this.profiles.getByLibrisIdSuffix(suffix),
+    );
   }
 
   @Get(':userId')
   @Header('Cache-Control', 'no-store')
   async getById(
     @Param('userId', { schema: userIdParamSchema }) userId: UserIdParam,
-  ): Promise<ProfileResponse> {
-    return toProfileResponse(await this.profiles.getById(userId));
+  ): Promise<PublicProfileResponse> {
+    return toPublicProfileResponse(await this.profiles.getById(userId));
   }
 }

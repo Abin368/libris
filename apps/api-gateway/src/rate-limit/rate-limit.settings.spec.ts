@@ -22,6 +22,8 @@ describe('RateLimitSettings', () => {
       AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS: 900_000,
       AUTH_RATE_LIMIT_ADMIN_CREATE_LIMIT: 10,
       AUTH_RATE_LIMIT_ADMIN_CREATE_WINDOW_MS: 900_000,
+      USER_RATE_LIMIT_PROFILE_LOOKUP_LIMIT: 60,
+      USER_RATE_LIMIT_PROFILE_LOOKUP_WINDOW_MS: 60_000,
       AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'closed',
       TRUSTED_PROXIES: '',
       ...overrides,
@@ -57,6 +59,10 @@ describe('RateLimitSettings', () => {
     expect(policies.adminCreate).toEqual({
       limit: 10,
       windowMs: 900_000,
+    });
+    expect(policies.userProfileLookup).toEqual({
+      limit: 60,
+      windowMs: 60_000,
     });
   });
 

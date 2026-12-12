@@ -16,7 +16,7 @@ import type {
   PaginatedActivities,
   PaginatedFollowList,
 } from '@/lib/social';
-import type { ProfileResponse } from '@/lib/types';
+import type { PublicProfileResponse } from '@/lib/types';
 import { useAuthStore } from '@/stores/auth-store';
 
 export const socialKeys = {
@@ -138,7 +138,7 @@ export function useMyFollowCounts(
 export function useUserProfile(
   userId: string | undefined,
   options?: Omit<
-    UseQueryOptions<ProfileResponse, ApiError>,
+    UseQueryOptions<PublicProfileResponse, ApiError>,
     'queryKey' | 'queryFn'
   >,
 ) {

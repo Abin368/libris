@@ -3,8 +3,11 @@ import { generateKeyPairSync } from 'node:crypto';
 import {
   DEFAULT_JWT_AUDIENCE,
   DEFAULT_JWT_ISSUER,
+  DEFAULT_RABBITMQ_EXCHANGE,
   envValidationSchema,
 } from './env.validation.js';
+
+const RABBITMQ_URL_VALUE = 'amqp://user:rabbitpw@localhost:5672';
 
 const { privateKey: p256PrivateKeyPem, publicKey: p256PublicKeyPem } =
   generateKeyPairSync('ec', {
@@ -215,5 +218,71 @@ describe('envValidationSchema (JWT / refresh settings)', () => {
 
     expect(error).toBeUndefined();
     expect(value.JWT_SERVICE_PRIVATE_KEY).toContain('BEGIN PRIVATE KEY');
+  });
+});
+
+describe('envValidationSchema (outbox publisher and RabbitMQ settings)', () => {
+  it('leaves the publisher off by default and applies outbox defaults', () => {
+    const { error, value } = validate();
+
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      OUTBOX_PUBLISHER_ENABLED: false,
+      RABBITMQ_EXCHANGE: 'libris.events',
+      OUTBOX_POLL_INTERVAL_MS: 1000,
+      OUTBOX_BATCH_SIZE: 50,
+      OUTBOX_LEASE_MS: 30_000,
+      OUTBOX_MAX_RETRIES: 10,
+      OUTBOX_RETRY_BASE_DELAY_MS: 1000,
+      OUTBOX_RETRY_MAX_DELAY_MS: 60_000,
+      OUTBOX_CONNECT_TIMEOUT_MS: 5000,
+      OUTBOX_PUBLISH_TIMEOUT_MS: 5000,
+      RABBITMQ_HEARTBEAT_SEC: 30,
+    });
+    expect(DEFAULT_RABBITMQ_EXCHANGE).toBe('libris.events');
+  });
+
+  it('requires RABBITMQ_URL when the publisher is enabled', () => {
+    const { error } = validate({
+      OUTBOX_PUBLISHER_ENABLED: 'true',
+      RABBITMQ_URL: undefined,
+    });
+
+    expect(error?.message).toContain('"RABBITMQ_URL" is required');
+  });
+
+  it('accepts a valid amqp URL and rejects http URLs without echoing credentials', () => {
+    const { error, value } = validate({ RABBITMQ_URL: RABBITMQ_URL_VALUE });
+
+    expect(error).toBeUndefined();
+    expect(value.RABBITMQ_URL).toBe(RABBITMQ_URL_VALUE);
+
+    const invalid = validate({
+      RABBITMQ_URL: 'http://admin:supersecretpw@localhost:5672',
+    });
+    expect(invalid.error?.message).toContain('amqp:// or amqps://');
+    expect(invalid.error?.message).not.toContain('supersecretpw');
+  });
+
+  it('rejects OUTBOX_RETRY_MAX_DELAY_MS below OUTBOX_RETRY_BASE_DELAY_MS', () => {
+    const { error } = validate({
+      OUTBOX_RETRY_BASE_DELAY_MS: 5000,
+      OUTBOX_RETRY_MAX_DELAY_MS: 4000,
+    });
+
+    expect(error?.message).toBe(
+      '"OUTBOX_RETRY_MAX_DELAY_MS" must be greater than or equal to OUTBOX_RETRY_BASE_DELAY_MS',
+    );
+  });
+
+  it('requires OUTBOX_PUBLISH_TIMEOUT_MS to be strictly less than OUTBOX_LEASE_MS', () => {
+    const { error } = validate({
+      OUTBOX_LEASE_MS: 10_000,
+      OUTBOX_PUBLISH_TIMEOUT_MS: 10_000,
+    });
+
+    expect(error?.message).toBe(
+      '"OUTBOX_PUBLISH_TIMEOUT_MS" must be less than OUTBOX_LEASE_MS',
+    );
   });
 });

@@ -6,6 +6,7 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
+import { OutboxPublisherModule } from './outbox/outbox-publisher.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
@@ -17,6 +18,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     AuthModule,
+    // Starts itself only when OUTBOX_PUBLISHER_ENABLED=true.
+    OutboxPublisherModule,
   ],
   controllers: [AppController],
   providers: [

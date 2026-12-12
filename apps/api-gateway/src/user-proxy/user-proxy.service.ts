@@ -14,6 +14,7 @@ import { UserProxySettings } from './user-proxy.settings.js';
 export type UserServicePath =
   | '/profiles/me'
   | '/profiles/batch'
+  | `/profiles/by-libris-id/${string}`
   | `/profiles/${string}`;
 
 export interface UserUpstreamRequest {

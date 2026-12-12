@@ -9,6 +9,7 @@ import { UserServiceSettings } from './user-service.settings.js';
 
 export interface PublicUserProfile {
   id: string;
+  librisId?: string;
   displayName: string;
   avatarUrl: string | null;
   bio?: string | null;
@@ -184,6 +185,9 @@ export class UserServiceClient {
 
     return {
       id: record.id as string,
+      ...(typeof record.librisId === 'string'
+        ? { librisId: record.librisId }
+        : {}),
       displayName,
       avatarUrl,
       ...(typeof record.bio === 'string' || record.bio === null

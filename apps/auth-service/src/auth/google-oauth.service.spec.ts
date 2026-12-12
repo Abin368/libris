@@ -56,6 +56,7 @@ describe('GoogleOAuthService', () => {
   let accessTokens: { issue: ReturnType<typeof vi.fn> };
   let passwords: { verify: ReturnType<typeof vi.fn> };
   let oauthStartRateLimiter: OAuthStartRateLimiter;
+  let outboxWriter: { enqueue: ReturnType<typeof vi.fn> };
   let service: GoogleOAuthService;
 
   beforeEach(() => {
@@ -94,6 +95,9 @@ describe('GoogleOAuthService', () => {
     };
     passwords = { verify: vi.fn().mockResolvedValue(true) };
     oauthStartRateLimiter = new OAuthStartRateLimiter(settings);
+    outboxWriter = {
+      enqueue: vi.fn().mockResolvedValue({ id: 'outbox-1' }),
+    };
     service = new GoogleOAuthService(
       prisma as unknown as PrismaService,
       settings,
@@ -101,6 +105,7 @@ describe('GoogleOAuthService', () => {
       new RefreshTokenService(),
       passwords as unknown as PasswordService,
       oauthStartRateLimiter,
+      outboxWriter as never,
     );
   });
 
@@ -117,6 +122,7 @@ describe('GoogleOAuthService', () => {
       new RefreshTokenService(),
       passwords as unknown as PasswordService,
       new OAuthStartRateLimiter(disabledSettings),
+      outboxWriter as never,
     );
 
     await expect(disabled.start(undefined)).rejects.toBeInstanceOf(
@@ -148,6 +154,7 @@ describe('GoogleOAuthService', () => {
       new RefreshTokenService(),
       passwords as unknown as PasswordService,
       new OAuthStartRateLimiter(tight),
+      outboxWriter as never,
     );
 
     await limited.start(undefined, '10.0.0.8');
@@ -222,6 +229,7 @@ describe('GoogleOAuthService', () => {
     );
     expect(created.role).toBe('USER');
     expect(created.role).not.toBe('ADMIN');
+    expect(outboxWriter.enqueue).toHaveBeenCalled();
   });
 
   it('requires password proof before linking an existing password account', async () => {

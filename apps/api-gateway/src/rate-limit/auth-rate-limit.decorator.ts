@@ -10,6 +10,7 @@ export const AUTH_RATE_LIMIT_ROUTES = [
   'passwordResetComplete',
   'oauthStart',
   'adminCreate',
+  'userProfileLookup',
 ] as const;
 export type AuthRateLimitRoute = (typeof AUTH_RATE_LIMIT_ROUTES)[number];
 
@@ -21,6 +22,10 @@ const AUTH_RATE_LIMIT_ROUTE_KEY = 'libris:auth-rate-limit-route';
  */
 export const AuthRateLimit = (route: AuthRateLimitRoute): MethodDecorator =>
   SetMetadata(AUTH_RATE_LIMIT_ROUTE_KEY, route);
+
+/** Rate limit for public user profile lookups through the gateway. */
+export const UserProfileRateLimit = (): MethodDecorator =>
+  AuthRateLimit('userProfileLookup');
 
 export function getAuthRateLimitRoute(
   context: ExecutionContext,

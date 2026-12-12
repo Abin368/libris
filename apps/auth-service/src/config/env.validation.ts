@@ -56,18 +56,123 @@ export interface EnvironmentVariables {
   OAUTH_LINK_CHALLENGE_TTL_SECONDS: number;
   OAUTH_START_MAX_REQUESTS_PER_IP: number;
   OAUTH_START_REQUEST_WINDOW_SECONDS: number;
+
+  // Transactional outbox publisher (RabbitMQ)
+  OUTBOX_PUBLISHER_ENABLED: boolean;
+  /** Required when `OUTBOX_PUBLISHER_ENABLED` is true; may be absent otherwise. */
+  RABBITMQ_URL?: string;
+  RABBITMQ_EXCHANGE: string;
+  OUTBOX_POLL_INTERVAL_MS: number;
+  OUTBOX_BATCH_SIZE: number;
+  OUTBOX_LEASE_MS: number;
+  OUTBOX_MAX_RETRIES: number;
+  OUTBOX_RETRY_BASE_DELAY_MS: number;
+  OUTBOX_RETRY_MAX_DELAY_MS: number;
+  OUTBOX_CONNECT_TIMEOUT_MS: number;
+  OUTBOX_PUBLISH_TIMEOUT_MS: number;
+  OUTBOX_RECONNECT_BASE_DELAY_MS: number;
+  OUTBOX_RECONNECT_MAX_DELAY_MS: number;
+  OUTBOX_SHUTDOWN_TIMEOUT_MS: number;
+  RABBITMQ_HEARTBEAT_SEC: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
 export const DEFAULT_JWT_SERVICE_AUDIENCE = 'libris-internal';
 export const DEFAULT_JWT_SERVICE_TTL_SECONDS = 300;
+export const DEFAULT_RABBITMQ_EXCHANGE = 'libris.events';
 
 const PLACEHOLDER_KEY_PATTERN = /change-me|example|dev-only/i;
 const REQUIRED_EC_CURVE = 'prime256v1';
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
 
 const POSTGRES_PROTOCOLS = ['postgres:', 'postgresql:'];
+const AMQP_PROTOCOLS = ['amqp:', 'amqps:'];
+
+/**
+ * Validates the shape of an AMQP connection URL (`amqp://` or `amqps://` with
+ * a host) without ever echoing it: like the database URL it normally contains
+ * credentials, so failures use a fixed message and never include the value.
+ */
+const amqpUrl = (value: string, helpers: Joi.CustomHelpers) => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return helpers.error('any.invalid');
+  }
+
+  if (!AMQP_PROTOCOLS.includes(url.protocol) || !url.hostname) {
+    return helpers.error('any.invalid');
+  }
+  return value;
+};
+
+/**
+ * The retry delay grows from the base up to the maximum, so a maximum below
+ * the base makes no sense. Both values are already converted to numbers here:
+ * Joi validates the base first because this key refers to it.
+ */
+const retryMaxNotBelowBase = (value: number, helpers: Joi.CustomHelpers) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_RETRY_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('outbox.retryMaxBelowBase');
+  }
+  return value;
+};
+
+/**
+ * A publish confirmation must time out before the event's lease expires, or
+ * another relay instance could claim and publish an event that is still being
+ * published. Like `retryMaxNotBelowBase` this reads an already converted
+ * sibling value, so `OUTBOX_LEASE_MS` must be declared before this key. If the
+ * lease itself is invalid, its own error is reported and this check is skipped.
+ */
+const publishTimeoutBelowLease = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const lease = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_LEASE_MS;
+  if (typeof lease === 'number' && value >= lease) {
+    return helpers.error('outbox.publishTimeoutNotBelowLease');
+  }
+  return value;
+};
+
+export const DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS = 5000;
+
+const defaultPublishTimeout = (parent: Record<string, unknown>): number => {
+  const lease = parent.OUTBOX_LEASE_MS;
+  return typeof lease === 'number' && lease <= DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS
+    ? lease - 1
+    : DEFAULT_OUTBOX_PUBLISH_TIMEOUT_MS;
+};
+
+export const DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS = 30_000;
+
+// Joi does not validate defaults either, and a base above 30000 is allowed, so
+// an unset maximum is raised to the base rather than ending up below it.
+const defaultReconnectMax = (parent: Record<string, unknown>): number => {
+  const base = parent.OUTBOX_RECONNECT_BASE_DELAY_MS;
+  return typeof base === 'number'
+    ? Math.max(DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS, base)
+    : DEFAULT_OUTBOX_RECONNECT_MAX_DELAY_MS;
+};
+
+/** Same idea as `retryMaxNotBelowBase`, for the broker reconnect backoff. */
+const reconnectMaxNotBelowBase = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .OUTBOX_RECONNECT_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('outbox.reconnectMaxBelowBase');
+  }
+  return value;
+};
 
 /**
  * Normalizes a PEM key loaded from an environment variable, converting escaped
@@ -320,6 +425,89 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(60)
     .max(86_400)
     .default(900),
+
+  OUTBOX_PUBLISHER_ENABLED: Joi.boolean().default(false),
+
+  RABBITMQ_URL: Joi.string()
+    .custom(amqpUrl)
+    .when('OUTBOX_PUBLISHER_ENABLED', {
+      is: true,
+      // oxlint-disable-next-line unicorn/no-thenable
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(''),
+    })
+    .messages({
+      'any.invalid':
+        '{{#label}} must be an amqp:// or amqps:// connection URL with a host',
+    }),
+  RABBITMQ_EXCHANGE: Joi.string()
+    .trim()
+    .min(1)
+    .max(128)
+    .default(DEFAULT_RABBITMQ_EXCHANGE),
+  OUTBOX_POLL_INTERVAL_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(50),
+  OUTBOX_LEASE_MS: Joi.number()
+    .integer()
+    .min(5000)
+    .max(600_000)
+    .default(30_000),
+  OUTBOX_MAX_RETRIES: Joi.number().integer().min(1).max(100).default(10),
+  OUTBOX_RETRY_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_RETRY_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(3_600_000)
+    .default(60_000)
+    .custom(retryMaxNotBelowBase)
+    .messages({
+      'outbox.retryMaxBelowBase':
+        '{{#label}} must be greater than or equal to OUTBOX_RETRY_BASE_DELAY_MS',
+    }),
+  OUTBOX_CONNECT_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(5000),
+  OUTBOX_PUBLISH_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(500)
+    .max(60_000)
+    .default(defaultPublishTimeout)
+    .custom(publishTimeoutBelowLease)
+    .messages({
+      'outbox.publishTimeoutNotBelowLease':
+        '{{#label}} must be less than OUTBOX_LEASE_MS',
+    }),
+  OUTBOX_RECONNECT_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(1000),
+  OUTBOX_RECONNECT_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(300_000)
+    .default(defaultReconnectMax)
+    .custom(reconnectMaxNotBelowBase)
+    .messages({
+      'outbox.reconnectMaxBelowBase':
+        '{{#label}} must be greater than or equal to OUTBOX_RECONNECT_BASE_DELAY_MS',
+    }),
+  OUTBOX_SHUTDOWN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(10_000),
+  RABBITMQ_HEARTBEAT_SEC: Joi.number().integer().min(5).max(300).default(30),
 })
   .custom((value: EnvironmentVariables, helpers) => {
     if (value.EMAIL_PROVIDER === 'resend') {

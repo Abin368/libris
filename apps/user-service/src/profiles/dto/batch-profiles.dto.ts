@@ -20,5 +20,5 @@ export const batchProfilesSchema = z
 export type BatchProfilesDto = z.infer<typeof batchProfilesSchema>;
 
 export interface BatchProfilesResponse {
-  items: import('./profile-response.dto.js').ProfileResponse[];
+  items: import('./public-profile-response.dto.js').PublicProfileResponse[];
 }

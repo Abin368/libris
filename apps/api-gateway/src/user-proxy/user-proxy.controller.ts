@@ -9,8 +9,11 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 
+import { AuthRateLimitGuard } from '../rate-limit/auth-rate-limit.guard.js';
+import { UserProfileRateLimit } from '../rate-limit/auth-rate-limit.decorator.js';
 import {
   type UserServicePath,
   UserProxyService,
@@ -36,9 +39,10 @@ export interface UserProxiedReply {
  * ever proxied and no client-supplied path reaches the upstream URL.
  *
  * The gateway does not authenticate: the user-service verifies the access
- * token itself. No rate limit is applied (there is no general API policy yet).
+ * token itself. Public profile lookups are rate limited per client IP.
  */
 @Controller('api/users')
+@UseGuards(AuthRateLimitGuard)
 export class UserProxyController {
   constructor(
     @Inject(UserProxyService) private readonly proxy: UserProxyService,
@@ -62,7 +66,23 @@ export class UserProxyController {
     return this.forward('POST', '/profiles/batch', req, reply);
   }
 
+  @Get('by-libris-id/:librisId')
+  @UserProfileRateLimit()
+  getByLibrisId(
+    @Param('librisId') librisId: string,
+    @Req() req: UserProxiedRequest,
+    @Res() reply: UserProxiedReply,
+  ) {
+    return this.forward(
+      'GET',
+      `/profiles/by-libris-id/${encodeURIComponent(librisId)}`,
+      req,
+      reply,
+    );
+  }
+
   @Get(':userId')
+  @UserProfileRateLimit()
   getById(
     @Param('userId') userId: string,
     @Req() req: UserProxiedRequest,
@@ -76,8 +96,6 @@ export class UserProxyController {
     );
   }
 
-  // `@Res()` without passthrough, as in the auth proxy: the upstream status is
-  // sent as it is, never replaced by a Nest default.
   private async forward(
     method: 'GET' | 'PATCH' | 'POST',
     path: UserServicePath,

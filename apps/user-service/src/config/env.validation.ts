@@ -19,7 +19,13 @@ export interface EnvironmentVariables {
 
   // Transactional outbox publisher (RabbitMQ)
   OUTBOX_PUBLISHER_ENABLED: boolean;
-  /** Required when `OUTBOX_PUBLISHER_ENABLED` is true; may be absent otherwise. */
+
+  // Auth UserRegistered.v1 profile provisioning consumer
+  PROFILE_PROVISIONING_CONSUMER_ENABLED: boolean;
+  PROFILE_PROVISIONING_QUEUE: string;
+  PROFILE_PROVISIONING_DLQ: string;
+
+  /** Required when outbox publisher or provisioning consumer is enabled. */
   RABBITMQ_URL?: string;
   RABBITMQ_EXCHANGE: string;
   OUTBOX_POLL_INTERVAL_MS: number;
@@ -39,6 +45,10 @@ export interface EnvironmentVariables {
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
 export const DEFAULT_JWT_AUDIENCE = 'libris-api';
 export const DEFAULT_RABBITMQ_EXCHANGE = 'libris.events';
+export const DEFAULT_PROFILE_PROVISIONING_QUEUE =
+  'user-service.profile-provisioning';
+export const DEFAULT_PROFILE_PROVISIONING_DLQ =
+  'user-service.profile-provisioning.dlq';
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
@@ -232,17 +242,31 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
   // Joi converts 'true' / 'false' strings.
   OUTBOX_PUBLISHER_ENABLED: Joi.boolean().default(false),
 
-  // Required only while the publisher is enabled. When it is disabled the URL
-  // may be absent or empty (e.g. `RABBITMQ_URL=` in a .env file); a non-empty
-  // value is still checked. The message never includes the value.
+  PROFILE_PROVISIONING_CONSUMER_ENABLED: Joi.boolean().default(false),
+  PROFILE_PROVISIONING_QUEUE: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_PROFILE_PROVISIONING_QUEUE),
+  PROFILE_PROVISIONING_DLQ: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_PROFILE_PROVISIONING_DLQ),
+
+  // Required when the outbox publisher or provisioning consumer is enabled.
   RABBITMQ_URL: Joi.string()
     .custom(amqpUrl)
     .when('OUTBOX_PUBLISHER_ENABLED', {
       is: true,
-      // Joi's own `when` option, not a thenable object.
       // oxlint-disable-next-line unicorn/no-thenable
       then: Joi.required(),
-      otherwise: Joi.optional().allow(''),
+      otherwise: Joi.when('PROFILE_PROVISIONING_CONSUMER_ENABLED', {
+        is: true,
+        // oxlint-disable-next-line unicorn/no-thenable
+        then: Joi.required(),
+        otherwise: Joi.optional().allow(''),
+      }),
     })
     .messages({
       'any.invalid':

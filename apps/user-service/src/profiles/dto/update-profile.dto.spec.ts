@@ -71,6 +71,7 @@ describe('updateProfileSchema', () => {
 
     it.each([
       'id',
+      'librisId',
       'createdAt',
       'updatedAt',
       'profileVersion',

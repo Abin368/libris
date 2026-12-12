@@ -20,6 +20,8 @@ import { OAuthStartRateLimiter } from './oauth-start-rate-limiter.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import type { UserRole as AccessUserRole } from './user-role.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
+import { toUserRegisteredOutboxEvent } from './events/user-registered.event.js';
 
 const GOOGLE_PROVIDER = 'google';
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -84,6 +86,8 @@ export class GoogleOAuthService {
     @Inject(PasswordService) private readonly passwords: PasswordService,
     @Inject(OAuthStartRateLimiter)
     private readonly oauthStartRateLimiter: OAuthStartRateLimiter,
+    @Inject(OutboxWriterService)
+    private readonly outboxWriter: OutboxWriterService,
   ) {}
 
   assertEnabled(): void {
@@ -410,6 +414,10 @@ export class GoogleOAuthService {
           },
           select: { id: true },
         });
+        await this.outboxWriter.enqueue(
+          tx,
+          toUserRegisteredOutboxEvent({ userId: user.id }),
+        );
         return user;
       });
     } catch (error) {

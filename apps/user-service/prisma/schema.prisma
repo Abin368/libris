@@ -18,6 +18,12 @@ model UserProfile {
   // There is no foreign key (the Auth Service lives in a different database).
   id String @id @db.Uuid
 
+  // Permanent public Libris ID suffix (8 Crockford Base32 chars). Displayed as
+  // LB-XXXXXXXX. Nullable only until the existing-row backfill completes; a
+  // follow-up migration enforces NOT NULL after verification. Never accept from
+  // clients; never regenerate after assignment.
+  librisId String? @unique @map("libris_id") @db.VarChar(8)
+
   // Length limits are enforced by the database (VarChar). The init_user_schema
   // migration also rejects a blank displayName (CHECK constraint).
   displayName String? @map("display_name") @db.VarChar(100)
@@ -27,6 +33,7 @@ model UserProfile {
   // Canonical genre preference IDs (see src/profiles/genres.ts). Empty until
   // the user completes onboarding or edits interests. Ownership stays here —
   // Recommendation Service reads via GET /profiles/me and never stores prefs.
+  // Private: never include in public profile responses.
   preferredGenres String[] @default([]) @map("preferred_genres")
 
   // Incremented transactionally whenever a meaningful profile update occurs.
@@ -36,6 +43,16 @@ model UserProfile {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("user_profiles")
+}
+
+/// Idempotency for Auth `UserRegistered.v1` provisioning (at-least-once delivery).
+model ProcessedRegistrationEvent {
+  eventId     String   @id @map("event_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("processed_registration_events")
 }
 
 enum OutboxEventStatus {

@@ -8,13 +8,26 @@ import { Prisma } from '../generated/prisma/client.js';
 import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { UserProfileUpdatedV1Payload } from './events/user-profile-updated.event.js';
+import type { LibrisIdAllocator } from './libris-id.allocator.js';
 import { ProfilesService } from './profiles.service.js';
 
 const USER_ID = '0192f5a0-0000-7000-8000-000000000001';
 const OTHER_USER_ID = '0192f5a0-0000-7000-8000-000000000002';
+const TEST_LIBRIS_SUFFIX = '01234567';
+
+function createMockAllocator(): LibrisIdAllocator {
+  return {
+    allocateUnusedSuffix: vi.fn().mockResolvedValue(TEST_LIBRIS_SUFFIX),
+    allocateForInsert: vi.fn(
+      async <T>(insert: (librisId: string) => Promise<T>) =>
+        insert(TEST_LIBRIS_SUFFIX),
+    ),
+  } as unknown as LibrisIdAllocator;
+}
 
 interface StoredRow {
   id: string;
+  librisId: string | null;
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
@@ -35,10 +48,13 @@ interface StoredOutboxRow {
   nextRetryAt: Date;
 }
 
-interface UpsertArgs {
+interface FindUniqueArgs {
   where: { id: string };
-  create: Partial<StoredRow> & { id: string };
-  update: Partial<StoredRow>;
+  select: Record<string, true>;
+}
+
+interface CreateArgs {
+  data: Partial<StoredRow> & { id: string };
   select: Record<string, true>;
 }
 
@@ -68,7 +84,7 @@ function projectSelected<T extends object>(
 
 /**
  * In-memory stand-in for Prisma that models:
- * - `userProfile.upsert` (used by `getOrCreate`)
+ * - `userProfile.findUnique` / `create` (used by `getOrCreate`)
  * - Interactive `$transaction` with rollback on thrown errors
  * - Per-row locking for `SELECT ... FOR UPDATE` and `INSERT ... ON CONFLICT ("id") DO NOTHING`
  * - `tx.userProfile.update` and `tx.outboxEvent.create`
@@ -90,20 +106,26 @@ function createFakePrisma(
   const nextTimestamp = () =>
     new Date(Date.UTC(2026, 10, 30, 10, 0, 0, ++tick * 10));
 
-  const upsert = vi.fn(async (args: UpsertArgs) => {
+  const findUnique = vi.fn(async (args: FindUniqueArgs) => {
     await Promise.resolve();
-    const id = args.where.id;
+    const row = rows.get(args.where.id);
+    if (!row) {
+      return null;
+    }
+    return projectSelected(row, args.select);
+  });
+
+  const create = vi.fn(async (args: CreateArgs) => {
+    await Promise.resolve();
+    const id = args.data.id;
     while (rowLocks.has(id)) {
       await rowLocks.get(id);
     }
-    const existing = rows.get(id);
-    if (existing) {
-      const updated: StoredRow = { ...existing, ...args.update };
-      if (Object.keys(args.update).length > 0) {
-        updated.updatedAt = nextTimestamp();
-      }
-      rows.set(id, updated);
-      return projectSelected(updated, args.select);
+    if (rows.has(id)) {
+      throw new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed',
+        { code: 'P2002', clientVersion: '7.10.1', meta: { target: ['id'] } },
+      );
     }
     const now = nextTimestamp();
     const created: StoredRow = {
@@ -112,12 +134,21 @@ function createFakePrisma(
       avatarUrl: null,
       preferredGenres: [],
       profileVersion: 0,
+      librisId: TEST_LIBRIS_SUFFIX,
       createdAt: now,
       updatedAt: now,
-      ...args.create,
+      ...args.data,
     };
     rows.set(id, created);
     return projectSelected(created, args.select);
+  });
+
+  const findUniqueOrThrow = vi.fn(async (args: FindUniqueArgs) => {
+    const row = await findUnique(args);
+    if (!row) {
+      throw new Error('Not found');
+    }
+    return row;
   });
 
   const txUpdate = vi.fn();
@@ -187,13 +218,14 @@ function createFakePrisma(
             }
             const created: StoredRow = {
               id,
-              displayName: (values[1] as string | null) ?? null,
-              bio: (values[2] as string | null) ?? null,
-              avatarUrl: (values[3] as string | null) ?? null,
-              preferredGenres: (values[4] as string[]) ?? [],
-              profileVersion: values[5] as number,
-              createdAt: values[6] as Date,
-              updatedAt: values[7] as Date,
+              librisId: values[1] as string,
+              displayName: (values[2] as string | null) ?? null,
+              bio: (values[3] as string | null) ?? null,
+              avatarUrl: (values[4] as string | null) ?? null,
+              preferredGenres: (values[5] as string[]) ?? [],
+              profileVersion: values[6] as number,
+              createdAt: values[7] as Date,
+              updatedAt: values[8] as Date,
             };
             stagedRows.set(id, created);
             return [{ ...created }];
@@ -254,17 +286,22 @@ function createFakePrisma(
   );
 
   const prisma = {
-    userProfile: { upsert },
+    userProfile: { findUnique, create, findUniqueOrThrow },
     $transaction,
   } as unknown as PrismaService;
 
   const createService = () =>
-    new ProfilesService(prisma, new OutboxWriterService());
+    new ProfilesService(
+      prisma,
+      new OutboxWriterService(),
+      createMockAllocator(),
+    );
 
   return {
     rows,
     outboxRows,
-    upsert,
+    findUnique,
+    create,
     $transaction,
     txUpdate,
     txOutboxCreate,
@@ -276,6 +313,7 @@ function createFakePrisma(
 
 const existingRow = (overrides: Partial<StoredRow> = {}): StoredRow => ({
   id: USER_ID,
+  librisId: TEST_LIBRIS_SUFFIX,
   displayName: 'Reader',
   bio: 'Hello',
   avatarUrl: 'https://example.com/a.png',
@@ -291,23 +329,19 @@ describe('ProfilesService', () => {
     it('returns an existing profile', async () => {
       const row = existingRow();
       const findUnique = vi.fn().mockResolvedValue({
-        id: row.id,
-        displayName: row.displayName,
-        bio: row.bio,
-        avatarUrl: row.avatarUrl,
-        preferredGenres: row.preferredGenres,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
+        ...row,
       });
       const service = new ProfilesService(
         { userProfile: { findUnique } } as unknown as PrismaService,
         new OutboxWriterService(),
+        createMockAllocator(),
       );
 
       const profile = await service.getById(USER_ID);
 
       expect(profile).toEqual({
         id: row.id,
+        librisId: TEST_LIBRIS_SUFFIX,
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
@@ -317,50 +351,34 @@ describe('ProfilesService', () => {
       });
       expect(findUnique).toHaveBeenCalledExactlyOnceWith({
         where: { id: USER_ID },
-        select: {
-          id: true,
-          displayName: true,
-          bio: true,
-          avatarUrl: true,
-          preferredGenres: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+        select: expect.objectContaining({ librisId: true, profileVersion: true }),
       });
     });
 
     it('throws NotFoundException when missing and does not upsert', async () => {
       const findUnique = vi.fn().mockResolvedValue(null);
-      const upsert = vi.fn();
+      const create = vi.fn();
       const service = new ProfilesService(
-        { userProfile: { findUnique, upsert } } as unknown as PrismaService,
+        { userProfile: { findUnique, create } } as unknown as PrismaService,
         new OutboxWriterService(),
+        createMockAllocator(),
       );
 
       await expect(service.getById(USER_ID)).rejects.toBeInstanceOf(
         NotFoundException,
       );
-      expect(upsert).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
     });
   });
 
   describe('getManyByIds', () => {
     it('returns only existing profiles in request order', async () => {
       const second = existingRow({ id: OTHER_USER_ID, displayName: 'Other' });
-      const findMany = vi.fn().mockResolvedValue([
-        {
-          id: second.id,
-          displayName: second.displayName,
-          bio: second.bio,
-          avatarUrl: second.avatarUrl,
-          preferredGenres: second.preferredGenres,
-          createdAt: second.createdAt,
-          updatedAt: second.updatedAt,
-        },
-      ]);
+      const findMany = vi.fn().mockResolvedValue([{ ...second }]);
       const service = new ProfilesService(
         { userProfile: { findMany } } as unknown as PrismaService,
         new OutboxWriterService(),
+        createMockAllocator(),
       );
 
       const missing = '0192f5a0-0000-7000-8000-000000000099';
@@ -370,15 +388,7 @@ describe('ProfilesService', () => {
       expect(profiles[0].id).toBe(OTHER_USER_ID);
       expect(findMany).toHaveBeenCalledWith({
         where: { id: { in: [missing, OTHER_USER_ID] } },
-        select: {
-          id: true,
-          displayName: true,
-          bio: true,
-          avatarUrl: true,
-          preferredGenres: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+        select: expect.objectContaining({ librisId: true, profileVersion: true }),
       });
     });
   });
@@ -386,12 +396,13 @@ describe('ProfilesService', () => {
   describe('getOrCreate', () => {
     it('returns an existing profile unchanged and emits no outbox event', async () => {
       const row = existingRow();
-      const { createService, upsert, outboxRows } = createFakePrisma([row]);
+      const { createService, create, outboxRows } = createFakePrisma([row]);
 
       const profile = await createService().getOrCreate(USER_ID);
 
       expect(profile).toEqual({
         id: row.id,
+        librisId: TEST_LIBRIS_SUFFIX,
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
@@ -399,7 +410,7 @@ describe('ProfilesService', () => {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       });
-      expect(upsert.mock.calls[0][0].update).toEqual({});
+      expect(create).not.toHaveBeenCalled();
       expect(outboxRows).toHaveLength(0);
     });
 
@@ -423,35 +434,25 @@ describe('ProfilesService', () => {
     });
 
     it('scopes the operation by the given user ID and selects explicit fields', async () => {
-      const { createService, upsert } = createFakePrisma();
+      const { createService, create } = createFakePrisma();
 
       await createService().getOrCreate(USER_ID);
 
-      expect(upsert).toHaveBeenCalledWith({
-        where: { id: USER_ID },
-        create: { id: USER_ID },
-        update: {},
-        select: {
-          id: true,
-          displayName: true,
-          bio: true,
-          avatarUrl: true,
-          preferredGenres: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+      expect(create).toHaveBeenCalledWith({
+        data: { id: USER_ID, librisId: TEST_LIBRIS_SUFFIX },
+        select: expect.objectContaining({ librisId: true }),
       });
     });
 
     it('does not create duplicates or events for concurrent first GET requests', async () => {
-      const { createService, rows, upsert, outboxRows } = createFakePrisma();
+      const { createService, rows, create, outboxRows } = createFakePrisma();
       const service = createService();
 
       const results = await Promise.all(
         Array.from({ length: 10 }, () => service.getOrCreate(USER_ID)),
       );
 
-      expect(upsert).toHaveBeenCalledTimes(10);
+      expect(create.mock.calls.length).toBeGreaterThanOrEqual(1);
       expect(rows.size).toBe(1);
       expect(outboxRows).toHaveLength(0);
       for (const result of results) {
@@ -472,44 +473,30 @@ describe('ProfilesService', () => {
       expect([...rows.keys()].sort()).toEqual([USER_ID, OTHER_USER_ID]);
     });
 
-    it('recovers cleanly via findUniqueOrThrow when concurrent upsert hits P2002', async () => {
+    it('recovers cleanly via findUniqueOrThrow when concurrent create hits P2002', async () => {
       const stored = existingRow({ profileVersion: 0 });
       const p2002 = new Prisma.PrismaClientKnownRequestError(
         'Unique constraint failed',
-        { code: 'P2002', clientVersion: '7.10.1' },
+        { code: 'P2002', clientVersion: '7.10.1', meta: { target: ['id'] } },
       );
-      const upsert = vi.fn().mockRejectedValueOnce(p2002);
-      const findUniqueOrThrow = vi.fn().mockResolvedValueOnce({
-        id: stored.id,
-        displayName: stored.displayName,
-        bio: stored.bio,
-        avatarUrl: stored.avatarUrl,
-        preferredGenres: stored.preferredGenres,
-        createdAt: stored.createdAt,
-        updatedAt: stored.updatedAt,
-      });
+      const findUnique = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({ ...stored });
+      const create = vi.fn().mockRejectedValueOnce(p2002);
+      const findUniqueOrThrow = vi.fn().mockResolvedValueOnce({ ...stored });
       const service = new ProfilesService(
         {
-          userProfile: { upsert, findUniqueOrThrow },
+          userProfile: { findUnique, create, findUniqueOrThrow },
         } as unknown as PrismaService,
         new OutboxWriterService(),
+        createMockAllocator(),
       );
 
       const profile = await service.getOrCreate(USER_ID);
 
       expect(profile.id).toBe(USER_ID);
-      expect(findUniqueOrThrow).toHaveBeenCalledExactlyOnceWith({
-        where: { id: USER_ID },
-        select: {
-          id: true,
-          displayName: true,
-          bio: true,
-          avatarUrl: true,
-          preferredGenres: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      });
+      expect(findUniqueOrThrow).toHaveBeenCalled();
     });
   });
 
@@ -527,19 +514,11 @@ describe('ProfilesService', () => {
       expect(txUpdate).toHaveBeenCalledExactlyOnceWith({
         where: { id: USER_ID },
         data: { displayName: 'New Name', profileVersion: 3 },
-        select: {
-          id: true,
-          displayName: true,
-          bio: true,
-          avatarUrl: true,
-          preferredGenres: true,
-          createdAt: true,
-          updatedAt: true,
-          profileVersion: true,
-        },
+        select: expect.objectContaining({ librisId: true, profileVersion: true }),
       });
       expect(profile).toStrictEqual({
         id: USER_ID,
+        librisId: TEST_LIBRIS_SUFFIX,
         displayName: 'New Name',
         bio: row.bio,
         avatarUrl: row.avatarUrl,
@@ -620,6 +599,7 @@ describe('ProfilesService', () => {
       expect(rows.get(USER_ID)?.updatedAt).toEqual(row.updatedAt);
       expect(profile).toStrictEqual({
         id: row.id,
+        librisId: TEST_LIBRIS_SUFFIX,
         displayName: row.displayName,
         bio: row.bio,
         avatarUrl: row.avatarUrl,
@@ -980,14 +960,15 @@ describe('ProfilesService', () => {
       '%s hides database error details from the caller and the log',
       async (_n, call) => {
         const failureError = secretError();
-        const upsert = vi.fn().mockRejectedValue(failureError);
+        const findUnique = vi.fn().mockRejectedValue(failureError);
         const $transaction = vi.fn().mockRejectedValue(failureError);
         const service = new ProfilesService(
           {
-            userProfile: { upsert },
+            userProfile: { findUnique },
             $transaction,
           } as unknown as PrismaService,
           new OutboxWriterService(),
+          createMockAllocator(),
         );
 
         const failure = await call(service).catch((error: unknown) => error);

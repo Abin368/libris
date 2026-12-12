@@ -77,12 +77,22 @@ export interface AccessTokenResponse {
 
 export interface ProfileResponse {
   id: string;
+  librisId: string;
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
   preferredGenres: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** Fields other users may see (GET /api/users/:userId). */
+export interface PublicProfileResponse {
+  id: string;
+  librisId: string;
+  displayName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
 }
 
 export type {

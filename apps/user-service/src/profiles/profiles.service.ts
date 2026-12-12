@@ -15,10 +15,12 @@ import {
   toUserProfileUpdatedOutboxEvent,
 } from './events/user-profile-updated.event.js';
 import { preferredGenresEqual } from './genres.js';
+import { LibrisIdAllocator } from './libris-id.allocator.js';
 
-/** A stored profile, as read from the database. */
+/** A stored profile after Libris ID assignment (application layer). */
 export interface ProfileRecord {
   id: string;
+  librisId: string;
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
@@ -27,8 +29,16 @@ export interface ProfileRecord {
   updatedAt: Date;
 }
 
-interface StoredProfileRow extends ProfileRecord {
+interface StoredProfileRow {
+  id: string;
+  librisId: string | null;
+  displayName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  preferredGenres: string[];
   profileVersion: number;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 interface ProfileDiff {
@@ -41,9 +51,9 @@ interface ProfileDiff {
   };
 }
 
-// Public-facing columns read on GET.
 const PROFILE_SELECT = {
   id: true,
+  librisId: true,
   displayName: true,
   bio: true,
   avatarUrl: true,
@@ -52,7 +62,6 @@ const PROFILE_SELECT = {
   updatedAt: true,
 } as const;
 
-// Includes `profileVersion` for transactional event ordering inside PATCH.
 const VERSIONED_PROFILE_SELECT = {
   ...PROFILE_SELECT,
   profileVersion: true,
@@ -69,9 +78,29 @@ const isUniqueConstraintViolation = (error: unknown): boolean =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === 'P2002';
 
+export const isLibrisIdUniqueViolation = (error: unknown): boolean => {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    return false;
+  }
+  if (error.code !== 'P2002') {
+    return false;
+  }
+  const target = error.meta?.target;
+  if (Array.isArray(target)) {
+    return target.some(
+      (field) => field === 'libris_id' || field === 'librisId',
+    );
+  }
+  return false;
+};
+
 function toProfileRecord(row: StoredProfileRow): ProfileRecord {
+  if (row.librisId === null) {
+    throw new InternalServerErrorException('Profile is missing a Libris ID');
+  }
   return {
     id: row.id,
+    librisId: row.librisId,
     displayName: row.displayName,
     bio: row.bio,
     avatarUrl: row.avatarUrl,
@@ -128,8 +157,8 @@ function diffProfileFields(
 /**
  * Profile persistence. Every operation is keyed by the user ID passed in,
  * which callers must take from the verified access token, never from the
- * request. A profile row is created lazily because registration (Auth
- * Service) does not create one.
+ * request. A profile row is created lazily when needed; registration events
+ * provision profiles via {@link ensureProfile}.
  */
 @Injectable()
 export class ProfilesService {
@@ -139,29 +168,21 @@ export class ProfilesService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(OutboxWriterService)
     private readonly outbox: OutboxWriterService,
+    @Inject(LibrisIdAllocator)
+    private readonly librisIds: LibrisIdAllocator,
   ) {}
 
-  /**
-   * Returns the user's profile, creating an empty one if none exists yet.
-   *
-   * A single `upsert` on the primary key (`INSERT ... ON CONFLICT`) makes this
-   * safe against simultaneous first requests: exactly one row is created and
-   * every caller gets it. The empty `update` leaves an existing row (and its
-   * `updatedAt`) untouched. Lazy creation on `GET` never emits outbox events.
-   */
-  /**
-   * Returns an existing profile by user ID. Does not create a row when missing.
-   */
   async getById(userId: string): Promise<ProfileRecord> {
     try {
       const row = await this.prisma.userProfile.findUnique({
         where: { id: userId },
-        select: PROFILE_SELECT,
+        select: VERSIONED_PROFILE_SELECT,
       });
       if (row === null) {
         throw new NotFoundException('Profile not found');
       }
-      return row;
+      const ensured = await this.ensureLibrisIdOnReadIfMissing(row);
+      return toProfileRecord(ensured);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -170,10 +191,25 @@ export class ProfilesService {
     }
   }
 
-  /**
-   * Loads profiles for the given IDs. Missing profiles are omitted. The
-   * returned array preserves the request order for IDs that were found.
-   */
+  async getByLibrisIdSuffix(suffix: string): Promise<ProfileRecord> {
+    try {
+      const row = await this.prisma.userProfile.findUnique({
+        where: { librisId: suffix },
+        select: VERSIONED_PROFILE_SELECT,
+      });
+      if (row === null) {
+        throw new NotFoundException('Profile not found');
+      }
+      const ensured = await this.ensureLibrisIdOnReadIfMissing(row);
+      return toProfileRecord(ensured);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      this.fail('Loading the profile failed', error);
+    }
+  }
+
   async getManyByIds(ids: readonly string[]): Promise<ProfileRecord[]> {
     if (ids.length === 0) {
       return [];
@@ -181,10 +217,18 @@ export class ProfilesService {
     try {
       const rows = await this.prisma.userProfile.findMany({
         where: { id: { in: [...ids] } },
-        select: PROFILE_SELECT,
+        select: VERSIONED_PROFILE_SELECT,
       });
       const byId = new Map(rows.map((row) => [row.id, row]));
-      return ids.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
+      const ordered = ids
+        .filter((id) => byId.has(id))
+        .map((id) => byId.get(id)!);
+      const ensured: ProfileRecord[] = [];
+      for (const row of ordered) {
+        const withId = await this.ensureLibrisIdOnReadIfMissing(row);
+        ensured.push(toProfileRecord(withId));
+      }
+      return ensured;
     } catch (error) {
       this.fail('Loading the profile failed', error);
     }
@@ -192,32 +236,79 @@ export class ProfilesService {
 
   async getOrCreate(userId: string): Promise<ProfileRecord> {
     try {
-      return await this.prisma.userProfile.upsert({
+      const existing = await this.prisma.userProfile.findUnique({
         where: { id: userId },
-        create: { id: userId },
-        update: {},
-        select: PROFILE_SELECT,
+        select: VERSIONED_PROFILE_SELECT,
       });
-    } catch (error) {
-      if (isUniqueConstraintViolation(error)) {
-        try {
-          return await this.prisma.userProfile.findUniqueOrThrow({
-            where: { id: userId },
-            select: PROFILE_SELECT,
-          });
-        } catch (retryError) {
-          this.fail('Loading the profile failed', retryError);
-        }
+      if (existing !== null) {
+        const ensured = await this.ensureLibrisIdOnReadIfMissing(existing);
+        return toProfileRecord(ensured);
       }
+
+      return await this.librisIds.allocateForInsert(
+        async (librisId) => {
+          try {
+            const created = await this.prisma.userProfile.create({
+              data: { id: userId, librisId },
+              select: PROFILE_SELECT,
+            });
+            return toProfileRecord({ ...created, profileVersion: 0 });
+          } catch (error) {
+            if (isUniqueConstraintViolation(error) && !isLibrisIdUniqueViolation(error)) {
+              const row = await this.prisma.userProfile.findUniqueOrThrow({
+                where: { id: userId },
+                select: VERSIONED_PROFILE_SELECT,
+              });
+              const ensured = await this.ensureLibrisIdOnReadIfMissing(row);
+              return toProfileRecord(ensured);
+            }
+            throw error;
+          }
+        },
+        isLibrisIdUniqueViolation,
+      );
+    } catch (error) {
       this.fail('Loading the profile failed', error);
     }
   }
 
   /**
-   * Applies a validated partial update, creating the profile if it does not
-   * exist, and persists a `UserProfileUpdated.v1` outbox event in the same
-   * database transaction whenever a meaningful profile change occurs.
+   * Creates an empty profile with a Libris ID when missing; never changes an
+   * existing Libris ID or other profile data.
    */
+  async ensureProfile(userId: string): Promise<ProfileRecord> {
+    try {
+      return await this.prisma.$transaction((tx) =>
+        this.ensureProfileWithinTransaction(tx, userId),
+      );
+    } catch (error) {
+      this.fail('Ensuring the profile failed', error);
+    }
+  }
+
+  async ensureProfileWithinTransaction(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<ProfileRecord> {
+    let locked = await this.lockProfileById(tx, userId);
+    if (locked === null) {
+      const inserted = await this.insertEmptyProfile(tx, userId);
+      if (inserted !== null) {
+        return toProfileRecord(inserted);
+      }
+      locked = await this.lockProfileById(tx, userId);
+      if (locked === null) {
+        throw new Error('Concurrent profile creation row missing');
+      }
+    }
+
+    if (locked.librisId === null) {
+      locked = await this.assignLibrisIdWithinTransaction(tx, locked);
+    }
+
+    return toProfileRecord(locked);
+  }
+
   async update(
     userId: string,
     changes: UpdateProfileDto,
@@ -226,7 +317,11 @@ export class ProfilesService {
       return await this.prisma.$transaction(async (tx) => {
         const existing = await this.lockProfileById(tx, userId);
         if (existing !== null) {
-          return await this.updateLockedProfile(tx, existing, changes);
+          const withId =
+            existing.librisId === null
+              ? await this.assignLibrisIdWithinTransaction(tx, existing)
+              : existing;
+          return await this.updateLockedProfile(tx, withId, changes);
         }
 
         const created = await this.insertInitialProfile(tx, userId, changes);
@@ -234,18 +329,51 @@ export class ProfilesService {
           return created;
         }
 
-        // Another concurrent request created the profile between the initial
-        // lookup and our insert attempt; lock the committed row and apply the
-        // normal diff/update rules against it.
         const locked = await this.lockProfileById(tx, userId);
         if (locked === null) {
           throw new Error('Concurrent profile creation row missing');
         }
-        return await this.updateLockedProfile(tx, locked, changes);
+        const withId =
+          locked.librisId === null
+            ? await this.assignLibrisIdWithinTransaction(tx, locked)
+            : locked;
+        return await this.updateLockedProfile(tx, withId, changes);
       });
     } catch (error) {
       this.fail('Updating the profile failed', error);
     }
+  }
+
+  private async ensureLibrisIdOnReadIfMissing(
+    row: StoredProfileRow,
+  ): Promise<StoredProfileRow> {
+    if (row.librisId !== null) {
+      return row;
+    }
+    return await this.prisma.$transaction((tx) =>
+      this.assignLibrisIdWithinTransaction(tx, row),
+    );
+  }
+
+  private async assignLibrisIdWithinTransaction(
+    tx: Prisma.TransactionClient,
+    row: StoredProfileRow,
+  ): Promise<StoredProfileRow> {
+    if (row.librisId !== null) {
+      return row;
+    }
+
+    return await this.librisIds.allocateForInsert(
+      async (librisId) => {
+        const updated = await tx.userProfile.update({
+          where: { id: row.id },
+          data: { librisId },
+          select: VERSIONED_PROFILE_SELECT,
+        });
+        return updated;
+      },
+      isLibrisIdUniqueViolation,
+    );
   }
 
   private async lockProfileById(
@@ -255,6 +383,7 @@ export class ProfilesService {
     const rows = await tx.$queryRaw<StoredProfileRow[]>`
       SELECT
         "id",
+        "libris_id" AS "librisId",
         "display_name" AS "displayName",
         "bio",
         "avatar_url" AS "avatarUrl",
@@ -267,6 +396,54 @@ export class ProfilesService {
       FOR UPDATE
     `;
     return rows[0] ?? null;
+  }
+
+  private async insertEmptyProfile(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<StoredProfileRow | null> {
+    return await this.librisIds.allocateForInsert(
+      async (librisId) => {
+        const now = new Date();
+        const inserted = await tx.$queryRaw<StoredProfileRow[]>`
+          INSERT INTO "user_profiles" (
+            "id",
+            "libris_id",
+            "display_name",
+            "bio",
+            "avatar_url",
+            "preferred_genres",
+            "profile_version",
+            "created_at",
+            "updated_at"
+          )
+          VALUES (
+            ${userId}::uuid,
+            ${librisId},
+            NULL,
+            NULL,
+            NULL,
+            ARRAY[]::text[],
+            0::integer,
+            ${now}::timestamptz,
+            ${now}::timestamptz
+          )
+          ON CONFLICT ("id") DO NOTHING
+          RETURNING
+            "id",
+            "libris_id" AS "librisId",
+            "display_name" AS "displayName",
+            "bio",
+            "avatar_url" AS "avatarUrl",
+            "preferred_genres" AS "preferredGenres",
+            "profile_version" AS "profileVersion",
+            "created_at" AS "createdAt",
+            "updated_at" AS "updatedAt"
+        `;
+        return inserted[0] ?? null;
+      },
+      isLibrisIdUniqueViolation,
+    );
   }
 
   private async insertInitialProfile(
@@ -283,40 +460,48 @@ export class ProfilesService {
     const preferredGenres = changes.preferredGenres ?? [];
     const now = new Date();
 
-    const inserted = await tx.$queryRaw<StoredProfileRow[]>`
-      INSERT INTO "user_profiles" (
-        "id",
-        "display_name",
-        "bio",
-        "avatar_url",
-        "preferred_genres",
-        "profile_version",
-        "created_at",
-        "updated_at"
-      )
-      VALUES (
-        ${userId}::uuid,
-        ${displayName},
-        ${bio},
-        ${avatarUrl},
-        ${preferredGenres}::text[],
-        ${initialVersion}::integer,
-        ${now}::timestamptz,
-        ${now}::timestamptz
-      )
-      ON CONFLICT ("id") DO NOTHING
-      RETURNING
-        "id",
-        "display_name" AS "displayName",
-        "bio",
-        "avatar_url" AS "avatarUrl",
-        "preferred_genres" AS "preferredGenres",
-        "profile_version" AS "profileVersion",
-        "created_at" AS "createdAt",
-        "updated_at" AS "updatedAt"
-    `;
+    const created = await this.librisIds.allocateForInsert(
+      async (librisId) => {
+        const inserted = await tx.$queryRaw<StoredProfileRow[]>`
+          INSERT INTO "user_profiles" (
+            "id",
+            "libris_id",
+            "display_name",
+            "bio",
+            "avatar_url",
+            "preferred_genres",
+            "profile_version",
+            "created_at",
+            "updated_at"
+          )
+          VALUES (
+            ${userId}::uuid,
+            ${librisId},
+            ${displayName},
+            ${bio},
+            ${avatarUrl},
+            ${preferredGenres}::text[],
+            ${initialVersion}::integer,
+            ${now}::timestamptz,
+            ${now}::timestamptz
+          )
+          ON CONFLICT ("id") DO NOTHING
+          RETURNING
+            "id",
+            "libris_id" AS "librisId",
+            "display_name" AS "displayName",
+            "bio",
+            "avatar_url" AS "avatarUrl",
+            "preferred_genres" AS "preferredGenres",
+            "profile_version" AS "profileVersion",
+            "created_at" AS "createdAt",
+            "updated_at" AS "updatedAt"
+        `;
+        return inserted[0] ?? null;
+      },
+      isLibrisIdUniqueViolation,
+    );
 
-    const created = inserted[0];
     if (!created) {
       return null;
     }
@@ -370,10 +555,6 @@ export class ProfilesService {
     return toProfileRecord(updated);
   }
 
-  /**
-   * Logs only the error type (persistence errors can embed query details and
-   * parameter values) and gives the client a generic 500.
-   */
   private fail(message: string, error: unknown): never {
     this.logger.error(
       `${message} (${error instanceof Error ? error.name : 'unknown error'})`,

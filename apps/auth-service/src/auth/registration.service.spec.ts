@@ -51,6 +51,7 @@ describe('RegistrationService', () => {
   let email: { sendRegistrationOtp: ReturnType<typeof vi.fn> };
   let passwords: { hash: ReturnType<typeof vi.fn> };
   let accessTokens: { issue: ReturnType<typeof vi.fn> };
+  let outboxWriter: { enqueue: ReturnType<typeof vi.fn> };
   let service: RegistrationService;
 
   beforeEach(() => {
@@ -87,6 +88,9 @@ describe('RegistrationService', () => {
         .fn()
         .mockResolvedValue({ token: 'access.jwt.token', expiresIn: 900 }),
     };
+    outboxWriter = {
+      enqueue: vi.fn().mockResolvedValue({ id: 'outbox-1' }),
+    };
     service = new RegistrationService(
       prisma as unknown as PrismaService,
       otpService,
@@ -95,6 +99,7 @@ describe('RegistrationService', () => {
       accessTokens as unknown as AccessTokenService,
       refreshTokens,
       settings,
+      outboxWriter as never,
     );
   });
 

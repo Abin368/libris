@@ -48,6 +48,8 @@ export interface EnvironmentVariables {
   AUTH_RATE_LIMIT_OAUTH_START_WINDOW_MS: number;
   AUTH_RATE_LIMIT_ADMIN_CREATE_LIMIT: number;
   AUTH_RATE_LIMIT_ADMIN_CREATE_WINDOW_MS: number;
+  USER_RATE_LIMIT_PROFILE_LOOKUP_LIMIT: number;
+  USER_RATE_LIMIT_PROFILE_LOOKUP_WINDOW_MS: number;
   AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'open' | 'closed';
   TRUSTED_PROXIES: string;
 }
@@ -172,6 +174,8 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
   // Administrator creation: low ceiling; defaults apply without .env changes.
   AUTH_RATE_LIMIT_ADMIN_CREATE_LIMIT: rateLimit(10),
   AUTH_RATE_LIMIT_ADMIN_CREATE_WINDOW_MS: rateLimitWindowMs(900_000),
+  USER_RATE_LIMIT_PROFILE_LOOKUP_LIMIT: rateLimit(60),
+  USER_RATE_LIMIT_PROFILE_LOOKUP_WINDOW_MS: rateLimitWindowMs(60_000),
   // What to do when the rate-limit store itself fails: `closed` answers 503,
   // `open` lets the request through unlimited.
   AUTH_RATE_LIMIT_STORE_FAILURE_MODE: Joi.string()

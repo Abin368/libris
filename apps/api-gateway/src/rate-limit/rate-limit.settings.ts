@@ -88,6 +88,14 @@ export class RateLimitSettings {
           infer: true,
         }),
       },
+      userProfileLookup: {
+        limit: config.get('USER_RATE_LIMIT_PROFILE_LOOKUP_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get('USER_RATE_LIMIT_PROFILE_LOOKUP_WINDOW_MS', {
+          infer: true,
+        }),
+      },
     };
     this.storeFailureMode = config.get('AUTH_RATE_LIMIT_STORE_FAILURE_MODE', {
       infer: true,

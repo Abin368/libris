@@ -50,6 +50,7 @@ describe('AuthService', () => {
   };
   let accessTokens: { issue: ReturnType<typeof vi.fn> };
   let adminCreateRateLimiter: AdminCreateRateLimiter;
+  let outboxWriter: { enqueue: ReturnType<typeof vi.fn> };
   let service: AuthService;
 
   const existingFamilyId = '0192f5a0-0000-7000-8000-000000000099';
@@ -92,6 +93,9 @@ describe('AuthService', () => {
         .mockResolvedValue({ token: 'access.jwt.token', expiresIn: 900 }),
     };
     adminCreateRateLimiter = new AdminCreateRateLimiter();
+    outboxWriter = {
+      enqueue: vi.fn().mockResolvedValue({ id: 'outbox-1' }),
+    };
     service = new AuthService(
       prisma as unknown as PrismaService,
       passwords as unknown as PasswordService,
@@ -99,6 +103,7 @@ describe('AuthService', () => {
       refreshTokens,
       { refreshTokenTtlSeconds: refreshTtlSeconds } as AuthSettings,
       adminCreateRateLimiter,
+      outboxWriter as never,
     );
   });
 
@@ -429,6 +434,7 @@ describe('AuthService', () => {
       });
 
       expect(passwords.hash).toHaveBeenCalledWith(temporaryPassword);
+      expect(prisma.$transaction).toHaveBeenCalled();
       expect(prisma.user.create).toHaveBeenCalledWith({
         data: {
           email: 'new-admin@example.com',
@@ -438,6 +444,7 @@ describe('AuthService', () => {
         },
         select: { id: true, email: true, role: true },
       });
+      expect(outboxWriter.enqueue).toHaveBeenCalled();
       expect(accessTokens.issue).not.toHaveBeenCalled();
       expect(result).toEqual({
         id: '0192f5a0-0000-7000-8000-0000000000bb',

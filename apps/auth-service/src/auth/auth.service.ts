@@ -16,6 +16,8 @@ import type { LoginDto } from './dto/login.dto.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import type { UserRole as AccessUserRole } from './user-role.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
+import { toUserRegisteredOutboxEvent } from './events/user-registered.event.js';
 
 const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists';
 
@@ -71,6 +73,8 @@ export class AuthService {
     @Inject(AuthSettings) private readonly settings: AuthSettings,
     @Inject(AdminCreateRateLimiter)
     private readonly adminCreateRateLimiter: AdminCreateRateLimiter,
+    @Inject(OutboxWriterService)
+    private readonly outboxWriter: OutboxWriterService,
   ) {}
 
   /**
@@ -232,14 +236,21 @@ export class AuthService {
 
     const passwordHash = await this.passwords.hash(temporaryPassword);
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          email,
-          passwordHash,
-          emailVerifiedAt: new Date(),
-          role: UserRole.ADMIN,
-        },
-        select: { id: true, email: true, role: true },
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            email,
+            passwordHash,
+            emailVerifiedAt: new Date(),
+            role: UserRole.ADMIN,
+          },
+          select: { id: true, email: true, role: true },
+        });
+        await this.outboxWriter.enqueue(
+          tx,
+          toUserRegisteredOutboxEvent({ userId: created.id }),
+        );
+        return created;
       });
 
       this.logger.log(

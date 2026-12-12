@@ -23,6 +23,8 @@ import { OtpService } from './otp.service.js';
 import { PasswordService } from './password.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import type { UserRole as AccessUserRole } from './user-role.js';
+import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
+import { toUserRegisteredOutboxEvent } from './events/user-registered.event.js';
 
 const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists';
 const REQUEST_SUCCESS_MESSAGE = 'A verification code has been sent.';
@@ -58,6 +60,8 @@ export class RegistrationService {
     @Inject(RefreshTokenService)
     private readonly refreshTokens: RefreshTokenService,
     @Inject(AuthSettings) private readonly settings: AuthSettings,
+    @Inject(OutboxWriterService)
+    private readonly outboxWriter: OutboxWriterService,
   ) {}
 
   /**
@@ -290,6 +294,11 @@ export class RegistrationService {
           }
           throw error;
         }
+
+        await this.outboxWriter.enqueue(
+          tx,
+          toUserRegisteredOutboxEvent({ userId: user.id }),
+        );
 
         // Invalidate any other open registration challenges for this email.
         await tx.registrationChallenge.updateMany({

@@ -77,6 +77,19 @@ describe('UserProxyController', () => {
     });
   });
 
+  it('maps GET /api/users/by-libris-id/:librisId before :userId swallowing', async () => {
+    const librisId = 'LB-01234567';
+
+    await controller.getByLibrisId(librisId, request(), reply);
+
+    expect(proxy.forward).toHaveBeenCalledExactlyOnceWith({
+      method: 'GET',
+      path: `/profiles/by-libris-id/${encodeURIComponent(librisId)}`,
+      headers: {},
+      body: undefined,
+    });
+  });
+
   it('maps GET /api/users/:userId to GET /profiles/:userId', async () => {
     const userId = '0192f5a0-0000-7000-8000-000000000001';
 
@@ -147,12 +160,16 @@ describe('UserProxyController', () => {
       expect(Reflect.getMetadata(PATH_METADATA, UserProxyController)).toBe(
         'api/users',
       );
-      expect(routes).toEqual([
-        [RequestMethod.GET, ':userId'],
-        [RequestMethod.GET, 'me'],
-        [RequestMethod.PATCH, 'me'],
-        [RequestMethod.POST, 'profiles/batch'],
-      ]);
+      expect(routes).toEqual(
+        expect.arrayContaining([
+          [RequestMethod.GET, 'by-libris-id/:librisId'],
+          [RequestMethod.GET, ':userId'],
+          [RequestMethod.GET, 'me'],
+          [RequestMethod.PATCH, 'me'],
+          [RequestMethod.POST, 'profiles/batch'],
+        ]),
+      );
+      expect(routes).toHaveLength(5);
     });
   });
 });

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { OutboxWriterModule } from '../outbox/outbox-writer.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { LibrisIdAllocator } from './libris-id.allocator.js';
+import { LibrisIdBackfillService } from './libris-id-backfill.service.js';
 import { ProfilesController } from './profiles.controller.js';
 import { ProfilesService } from './profiles.service.js';
 
@@ -9,6 +11,7 @@ import { ProfilesService } from './profiles.service.js';
 @Module({
   imports: [PrismaModule, OutboxWriterModule],
   controllers: [ProfilesController],
-  providers: [ProfilesService],
+  providers: [LibrisIdAllocator, ProfilesService, LibrisIdBackfillService],
+  exports: [ProfilesService, LibrisIdAllocator],
 })
 export class ProfilesModule {}

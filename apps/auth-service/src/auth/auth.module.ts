@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 
 import { EmailModule } from '../email/email.module.js';
+import { OutboxWriterModule } from '../outbox/outbox-writer.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AccessTokenGuard } from './access-token.guard.js';
 import { AccessTokenService } from './access-token.service.js';
@@ -20,6 +21,7 @@ import { PasswordService } from './password.service.js';
 import { RefreshCookieService } from './refresh-cookie.service.js';
 import { RefreshTokenService } from './refresh-token.service.js';
 import { RegistrationService } from './registration.service.js';
+import { UserRegistrationBackfillService } from './user-registration-backfill.service.js';
 import { RolesGuard } from './roles.guard.js';
 import { ServiceClientCredentialsService } from './service-client-credentials.service.js';
 import { ServiceTokenGuard } from './service-token.guard.js';
@@ -27,7 +29,7 @@ import { ServiceTokenRateLimiter } from './service-token-rate-limiter.js';
 import { ServiceTokenService } from './service-token.service.js';
 
 @Module({
-  imports: [PrismaModule, JwtModule.register({}), EmailModule],
+  imports: [PrismaModule, JwtModule.register({}), EmailModule, OutboxWriterModule],
   controllers: [AuthController, InternalController],
   providers: [
     AuthService,
@@ -53,6 +55,7 @@ import { ServiceTokenService } from './service-token.service.js';
     OAuthStartRateLimiter,
     AdminCreateRateLimiter,
     GoogleOAuthService,
+    UserRegistrationBackfillService,
   ],
 })
 export class AuthModule {}
