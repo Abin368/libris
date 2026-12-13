@@ -1,6 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
+import 'transport_native.dart'
+    if (dart.library.js_interop) 'transport_web.dart';
 import 'package:flutter/foundation.dart';
+import 'review.dart';
 
 class Gateway {
   Gateway(this.origin) {
@@ -17,41 +19,55 @@ class Gateway {
     }
   }
   final Uri origin;
-  final HttpClient _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15);
+  final Transport _transport = Transport();
   String? _token;
-  Cookie? _cookie;
+  int _session = 0;
   Future<void>? _refreshing;
+  bool get signedIn => _token != null;
+
+  Future<List<Book>> discover() async {
+    final data =
+        await _request('GET', '/api/books/guest/discovery')
+            as Map<String, dynamic>;
+    final sections = (data['sections'] as List).cast<Map<String, dynamic>>();
+    if (sections.isNotEmpty &&
+        sections.every((section) => section['status'] == 'unavailable')) {
+      throw const ApiFailure(503);
+    }
+    final seen = <String>{};
+    return sections
+        .expand((section) => section['books'] as List)
+        .map((item) => Book.fromJson(item as Map<String, dynamic>))
+        .where((book) => seen.add(book.id))
+        .toList();
+  }
+
+  Future<BookPage> browseSearch(String query, {int offset = 0}) async {
+    final path = Uri(
+      path: '/api/books/guest/search',
+      queryParameters: {
+        'q': query.trim(),
+        'maxResults': '40',
+        'startIndex': '$offset',
+      },
+    ).toString();
+    final data = await _request('GET', path) as Map<String, dynamic>;
+    return BookPage(
+      (data['books'] as List)
+          .map((item) => Book.fromJson(item as Map<String, dynamic>))
+          .toList(),
+      data['totalItems'] as int,
+    );
+  }
+
   Future<Object?> _request(String method, String path, {Object? body}) async {
-    return (() async {
-      final req = await _client.openUrl(method, origin.resolve(path));
-      req.followRedirects = false;
-      req.headers.set('accept', 'application/json');
-      if (_token != null) req.headers.set('authorization', 'Bearer $_token');
-      final cookie = _cookie;
-      if (path.startsWith('/api/auth/') &&
-          cookie != null &&
-          (!cookie.secure || origin.scheme == 'https')) {
-        req.cookies.add(cookie);
-      }
-      if (body != null) {
-        req.headers.contentType = ContentType.json;
-        req.write(jsonEncode(body));
-      }
-      final res = await req.close();
-      if (path.startsWith('/api/auth/')) {
-        for (final cookie in res.cookies) {
-          if (cookie.name == 'refresh_token') {
-            _cookie = cookie.maxAge == 0 ? null : cookie;
-          }
-        }
-      }
-      final text = await utf8.decoder.bind(res).join();
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw ApiFailure(res.statusCode);
-      }
-      return text.isEmpty ? null : jsonDecode(text);
-    })().timeout(const Duration(seconds: 20));
+    final response = await _transport
+        .send(method, origin.resolve(path), token: _token, body: body)
+        .timeout(const Duration(seconds: 20));
+    if (response.status < 200 || response.status >= 300) {
+      throw ApiFailure(response.status);
+    }
+    return response.body.isEmpty ? null : jsonDecode(response.body);
   }
 
   Future<void> login(String email, String password) async {
@@ -60,11 +76,14 @@ class Gateway {
       '/api/auth/login',
       body: {'email': email.trim(), 'password': password},
     );
+    _session++;
     _token = (data as Map<String, dynamic>)['accessToken'] as String;
   }
 
   Future<void> _refresh() async {
+    final session = _session;
     final data = await _request('POST', '/api/auth/refresh');
+    if (session != _session) throw const ApiFailure(401);
     _token = (data as Map<String, dynamic>)['accessToken'] as String;
   }
 
@@ -73,14 +92,7 @@ class Gateway {
       path: '/api/books/search',
       queryParameters: {'q': query.trim(), 'maxResults': '20'},
     ).toString();
-    Object? data;
-    try {
-      data = await _request('GET', path);
-    } on ApiFailure catch (e) {
-      if (e.status != 401) rethrow;
-      await (_refreshing ??= _refresh().whenComplete(() => _refreshing = null));
-      data = await _request('GET', path);
-    }
+    final data = await _authenticated('GET', path);
     return ((data as Map<String, dynamic>)['books'] as List).map((item) {
       final book = item as Map<String, dynamic>;
       return Book(
@@ -90,13 +102,88 @@ class Gateway {
     }).toList();
   }
 
-  Future<void> logout() async {
-    await _request('POST', '/api/auth/logout');
-    _token = null;
-    _cookie = null;
+  Future<Object?> _authenticated(
+    String method,
+    String path, {
+    Object? body,
+  }) async {
+    final token = _token;
+    final session = _session;
+    if (token == null) throw const ApiFailure(401);
+    try {
+      return await _request(method, path, body: body);
+    } on ApiFailure catch (e) {
+      if (e.status != 401 || session != _session) rethrow;
+      if (_token == token) {
+        await (_refreshing ??= _refresh().whenComplete(
+          () => _refreshing = null,
+        ));
+      }
+      if (!signedIn || session != _session) rethrow;
+      return _request(method, path, body: body);
+    }
   }
 
-  void close() => _client.close(force: true);
+  Future<String> resolveBook(String volumeId) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(volumeId)) {
+      throw const ApiFailure(400);
+    }
+    final data =
+        await _authenticated('POST', '/api/books/import/google-books/$volumeId')
+            as Map<String, dynamic>;
+    return data['book']['id'] as String;
+  }
+
+  Future<Review?> myReview(String bookId) async {
+    final data = await _authenticated(
+      'GET',
+      '/api/reviews/me?bookId=${Uri.encodeQueryComponent(bookId)}',
+    );
+    return data == null ? null : Review.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<ReviewPage> reviews(String bookId, {int offset = 0}) async {
+    final data = await _authenticated(
+      'GET',
+      '/api/reviews/books/${Uri.encodeComponent(bookId)}?limit=10&offset=$offset',
+    );
+    return ReviewPage.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> saveReview(
+    String bookId,
+    int rating,
+    String? text, {
+    String? reviewId,
+  }) async {
+    await _authenticated(
+      reviewId == null ? 'POST' : 'PATCH',
+      reviewId == null
+          ? '/api/reviews'
+          : '/api/reviews/${Uri.encodeComponent(reviewId)}',
+      body: {
+        if (reviewId == null) 'bookId': bookId,
+        'rating': rating,
+        'reviewText': text,
+      },
+    );
+  }
+
+  Future<void> deleteReview(String reviewId) async {
+    await _authenticated(
+      'DELETE',
+      '/api/reviews/${Uri.encodeComponent(reviewId)}',
+    );
+  }
+
+  Future<void> logout() async {
+    await _request('POST', '/api/auth/logout');
+    _session++;
+    _token = null;
+    _transport.clear();
+  }
+
+  void close() => _transport.close();
 }
 
 class ApiFailure implements Exception {
@@ -105,8 +192,29 @@ class ApiFailure implements Exception {
 }
 
 class Book {
-  const Book(this.title, this.authors);
+  const Book(
+    this.title,
+    this.authors, {
+    this.id = '',
+    this.coverUrl,
+    this.description,
+  });
+  factory Book.fromJson(Map<String, dynamic> json) => Book(
+    json['title'] as String,
+    (json['authors'] as List).cast<String>(),
+    id: json['providerVolumeId'] as String,
+    coverUrl: json['coverImageUrl'] as String?,
+    description: json['description'] as String?,
+  );
   final String title;
   final List<String> authors;
+  final String id;
+  final String? coverUrl;
+  final String? description;
 }
 
+class BookPage {
+  const BookPage(this.books, this.total);
+  final List<Book> books;
+  final int total;
+}

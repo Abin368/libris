@@ -1,23 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'gateway.dart';
+import 'catalog_page.dart';
+import 'profile_page.dart';
+
+const libraryBackground = Color(0xFF191E23);
+const libraryAccent = Color(0xFFFFD54F);
 
 class LibrisApp extends StatelessWidget {
   const LibrisApp({super.key, required this.gateway});
   final Gateway gateway;
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Libris',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: const Color(0xFF090909),
+      scaffoldBackgroundColor: libraryBackground,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFFFD54F),
+        seedColor: libraryAccent,
         brightness: Brightness.dark,
-        primary: const Color(0xFFFFD54F),
+        primary: libraryAccent,
+        surface: libraryBackground,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        centerTitle: true,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
       ),
       inputDecorationTheme: const InputDecorationTheme(
         border: OutlineInputBorder(),
+        filled: true,
       ),
     ),
     home: Home(gateway: gateway),
@@ -32,181 +48,85 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
-  final email = TextEditingController(),
-      password = TextEditingController(),
-      query = TextEditingController();
-  bool signedIn = false, busy = false, searched = false;
-  String? error;
-  List<Book> books = [];
-  Future<void> run(Future<void> Function() action) async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await action();
-    } catch (e) {
-      if (mounted) {
-        error = e is ApiFailure && e.status == 401
-            ? 'Sign-in expired or credentials invalid. Please sign in again.'
-            : 'Unable to complete request. Check your connection and try again.';
-      }
-      if (mounted && e is ApiFailure && e.status == 401) {
-        signedIn = false;
-        books = [];
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
+  int selected = 1;
 
   @override
   void dispose() {
-    email.dispose();
-    password.dispose();
-    query.dispose();
     widget.gateway.close();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('LIBRIS'),
-      actions: [
-        if (signedIn)
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: busy
-                ? null
-                : () => run(() async {
-                    await widget.gateway.logout();
-                    if (mounted) {
-                      signedIn = false;
-                      books = [];
-                      searched = false;
-                    }
-                  }),
-            icon: const Icon(Icons.logout),
-          ),
-      ],
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: const SystemUiOverlayStyle(
+      statusBarColor: Colors.black,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Color(0xFF34434F),
+      systemNavigationBarIconBrightness: Brightness.light,
     ),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              Text(
-                'Find your next chapter.',
-                style: Theme.of(context).textTheme.headlineLarge,
-              ),
-              const SizedBox(height: 24),
-              if (!signedIn) ...[
-                const Text(
-                  'Sign in with your Libris account to explore books.',
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: email,
-                  enabled: !busy,
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: password,
-                  enabled: !busy,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: const InputDecoration(labelText: 'Password'),
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () {
-                          if (email.text.trim().isEmpty ||
-                              password.text.isEmpty) {
-                            setState(
-                              () => error = 'Enter your email and password.',
-                            );
-                            return;
-                          }
-                          run(() async {
-                            await widget.gateway.login(
-                              email.text,
-                              password.text,
-                            );
-                            if (mounted) {
-                              password.clear();
-                              signedIn = true;
-                            }
-                          });
-                        },
-                  child: const Text('Sign in'),
-                ),
-              ] else ...[
-                TextField(
-                  controller: query,
-                  enabled: !busy,
-                  decoration: const InputDecoration(
-                    labelText: 'Title, author or ISBN',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () {
-                          if (query.text.trim().isEmpty) {
-                            setState(() => error = 'Enter a search term.');
-                            return;
-                          }
-                          run(() async {
-                            final result = await widget.gateway.search(
-                              query.text,
-                            );
-                            if (mounted) {
-                              books = result;
-                              searched = true;
-                            }
-                          });
-                        },
-                  child: const Text('Search books'),
-                ),
-                if (searched && books.isEmpty && !busy)
-                  const Text('No books found. Try another search.'),
-                for (final book in books)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.menu_book),
-                      title: Text(book.title),
-                      subtitle: Text(book.authors.join(', ')),
-                    ),
-                  ),
-              ],
-              if (busy)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    child: CircularProgressIndicator(semanticsLabel: 'Loading'),
-                  ),
-                ),
-              if (error != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text(error!),
-                  ),
-                ),
-            ],
+    child: Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 76,
+        title: const Text(
+          'Libris',
+          style: TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1,
           ),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: IndexedStack(
+          index: selected,
+          children: [
+            ProfilePage(gateway: widget.gateway),
+            CatalogPage(gateway: widget.gateway),
+            CatalogPage(gateway: widget.gateway, search: true),
+          ],
+        ),
+      ),
+      bottomNavigationBar: ColoredBox(
+        color: const Color(0xFF34434F),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 68,
+            child: Row(
+              children: [
+                destination(0, Icons.person_outline_rounded, 'Profile'),
+                destination(1, Icons.menu_book_rounded, 'Books'),
+                destination(2, Icons.search_rounded, 'Search'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget destination(int index, IconData icon, String label) => Expanded(
+    child: Center(
+      child: Semantics(
+        selected: selected == index,
+        child: IconButton(
+          tooltip: label,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(68, 48),
+            backgroundColor: selected == index
+                ? const Color(0xFF273640)
+                : Colors.transparent,
+            foregroundColor: selected == index
+                ? libraryAccent
+                : const Color(0xFFB0BEC8),
+          ),
+          icon: Icon(icon, size: 28),
+          onPressed: () {
+            FocusScope.of(context).unfocus();
+            setState(() => selected = index);
+          },
         ),
       ),
     ),

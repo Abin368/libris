@@ -9,7 +9,10 @@ import {
   Put,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthRateLimit } from '../rate-limit/auth-rate-limit.decorator.js';
+import { AuthRateLimitGuard } from '../rate-limit/auth-rate-limit.guard.js';
 
 import {
   type BookCatalogServicePath,
@@ -45,6 +48,26 @@ export class BookCatalogProxyController {
     @Inject(BookCatalogProxyService)
     private readonly proxy: BookCatalogProxyService,
   ) {}
+
+  @Get('guest/search')
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit('guestCatalog')
+  guestSearch(
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward('GET', '/books/guest/search', req, reply);
+  }
+
+  @Get('guest/discovery')
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit('guestCatalog')
+  guestDiscovery(
+    @Req() req: BookCatalogProxiedRequest,
+    @Res() reply: BookCatalogProxiedReply,
+  ) {
+    return this.forward('GET', '/books/guest/discovery', req, reply);
+  }
 
   @Get('search')
   search(
@@ -148,12 +171,7 @@ export class BookCatalogProxyController {
     @Req() req: BookCatalogProxiedRequest,
     @Res() reply: BookCatalogProxiedReply,
   ) {
-    return this.forward(
-      'GET',
-      `/books/${encodeURIComponent(id)}`,
-      req,
-      reply,
-    );
+    return this.forward('GET', `/books/${encodeURIComponent(id)}`, req, reply);
   }
 
   private async forward(

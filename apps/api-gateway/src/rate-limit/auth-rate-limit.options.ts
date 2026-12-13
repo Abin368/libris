@@ -5,7 +5,7 @@ import type {
 } from '@nestjs/throttler';
 
 import {
-  type AuthRateLimitRoute,
+  type RateLimitRoute,
   getAuthRateLimitRoute,
 } from './auth-rate-limit.decorator.js';
 import { RateLimitSettings } from './rate-limit.settings.js';
@@ -30,7 +30,10 @@ export class AuthRateLimitOptions implements ThrottlerOptionsFactory {
   ) {}
 
   createThrottlerOptions(): ThrottlerModuleOptions {
-    const policyOf = (route: AuthRateLimitRoute | undefined) => {
+    const policyOf = (route: RateLimitRoute | undefined) => {
+      // Guest reads reuse the trusted-IP resolver and existing limiter storage.
+      // Counters remain separate from authentication endpoints.
+      if (route === 'guestCatalog') return { limit: 30, windowMs: 60_000 };
       if (route === undefined) {
         // Unreachable: `skipIf` filters these out first.
         throw new Error('Handler has no rate-limit policy');

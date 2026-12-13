@@ -1,6 +1,6 @@
 # Libris mobile
 
-Flutter Android/iOS client using the existing API Gateway. No pnpm package or backend changes.
+Flutter Android/iOS client using the existing API Gateway. Guest discovery and search use explicit read-only catalog routes.
 
 ## Toolchain
 
@@ -21,20 +21,49 @@ GATEWAY_ORIGIN must be an origin without /api, credentials, query or fragment. R
 ## Scope
 
 - Black/gold responsive Material UI with labelled controls and loading/error/empty states.
-- Existing-account login, authenticated book search and logout through /api routes.
+- Cover-grid discovery opens at launch, with Profile / Books / Search bottom navigation and no top tabs.
+- Guest search supports pages of 40 books; tapping a cover opens its supplied book information.
+- Login and logout appear only under Profile. Browse routes never trigger a sign-in redirect.
+- Signed-in book details resolve the Google Books volume through the Gateway catalog import route without adding it to the library. Ratings (1–5 stars), optional reviews (up to 5,000 characters), editing, deletion and paginated written reviews require the Review Service. Guests see a sign-in prompt.
 - In-memory access token and refresh cookie, serialized refresh and a single retry after 401.
 - No credentials written to disk. Restarting the app requires login.
 - No direct Google Books, database or service access.
 
-Persistent secure sessions, registration, library management, cover rendering, pagination, push notifications and app-store branding/signing are future work. The current search shows the first 20 results. com.libris.libris_mobile is a provisional application identifier; confirm ownership before distribution.
+Persistent secure sessions, registration, library management, push notifications and app-store branding/signing are future work. com.libris.libris_mobile is a provisional application identifier; confirm ownership before distribution.
 
 ## Layout
 
 - lib/main.dart: configuration and entry point.
-- lib/src/app.dart: application theme and login/search screen.
+- lib/src/app.dart: theme and three-icon navigation.
+- lib/src/catalog_page.dart and book_grid.dart: discovery, search, covers and book information.
+- lib/src/profile_page.dart: sign-in and sign-out.
 - lib/src/gateway.dart: native HTTP client and response models.
 - test/: widget validation and Gateway contract tests.
 
 HTTP errors never display server response bodies or credentials. Backend authorization remains authoritative. Local contract tests do not establish live backend integration or device verification.
 
-Validation on this machine: flutter analyze passed; three tests passed. Android APK build could not run because no Android SDK was detected. No emulator/device or live backend verification was performed. Generated Android release configuration currently uses debug signing; configure production signing before distribution.
+Generated Android release configuration currently uses debug signing; configure production signing before distribution.
+
+## Browser preview
+
+From apps/mobile, build and serve the browser app:
+
+```powershell
+flutter pub get
+flutter build web --debug
+node tool/serve-web.mjs
+```
+
+Open http://localhost:3010 in Chrome. The local server binds to loopback and proxies only /api/* to the existing Gateway at 127.0.0.1:3000. Keep the backend running. The debug build allows local HTTP; release builds still require HTTPS.
+
+Web defaults to the current page origin. Do not use the Android emulator GATEWAY_ORIGIN for web. BrowserClient includes credentials; the browser handles HttpOnly refresh cookies. Native clients retain their in-memory cookie handling. No real .env files or backend CORS policies are changed.
+
+For production, serve the web build over HTTPS and configure a same-origin /api reverse proxy. tool/serve-web.mjs is for local development only. Rebuild after Dart changes. Web and Next.js on localhost share host-scoped auth cookies, so signing in or out in one may affect the other.
+
+## Guest API and local Android development
+
+GET /api/books/guest/discovery and GET /api/books/guest/search are explicit Gateway routes to the Catalog service. They reuse provider normalization, cover overrides, query validation and discovery caching. Browsing does not import books. Existing authenticated and admin routes stay protected.
+
+The Gateway limits each guest endpoint to 30 requests per minute per client IP using the existing trusted-proxy policy. Counters and discovery caching are process-local; production replicas need a shared quota strategy. Catalog should remain private behind the Gateway. Google Books coverage and quotas still apply.
+
+For a USB-connected Android device, run adb reverse tcp:3000 tcp:3000, then flutter run -d DEVICE_ID --dart-define=GATEWAY_ORIGIN=http://127.0.0.1:3000. Start Gateway, Catalog and Auth with existing environment configuration; do not reset or seed databases. Missing backend/provider data is shown as a retryable error, never as fabricated book listings.
