@@ -12,6 +12,8 @@ import { BookCatalogProxySettings } from './book-catalog-proxy.settings.js';
 
 /** The upstream paths this proxy can ever call. */
 export type BookCatalogServicePath =
+  | '/books/guest/search'
+  | '/books/guest/discovery'
   | '/books/search'
   | '/books/discovery'
   | '/books/cover-reports'
