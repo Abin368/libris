@@ -66,6 +66,41 @@ describe('Books API (e2e)', () => {
 
   const http = () => request(app.getHttpServer());
 
+  describe('explicit guest reads', () => {
+    it('searches without credentials and does not import books', async () => {
+      googleBooks.search.mockResolvedValue({ totalItems: 0, books: [] });
+      const create = vi.spyOn(prisma.book, 'create');
+      await http()
+        .get('/books/guest/search')
+        .query({ q: 'dune' })
+        .expect(200, { totalItems: 0, books: [] });
+      expect(create).not.toHaveBeenCalled();
+      expect(googleBooks.getVolume).not.toHaveBeenCalled();
+    });
+
+    it('validates guest query parameters', async () => {
+      await http().get('/books/guest/search').expect(400);
+      await http()
+        .get('/books/guest/search')
+        .query({ q: 'dune', maxResults: 99 })
+        .expect(400);
+      await http()
+        .get('/books/guest/discovery')
+        .query({ rotation: -1 })
+        .expect(400);
+      expect(googleBooks.search).not.toHaveBeenCalled();
+    });
+
+    it('allows guest discovery but keeps writes and admin operations protected', async () => {
+      vi.spyOn(booksService, 'discovery').mockResolvedValue({ sections: [] });
+      await http().get('/books/guest/discovery').expect(200, { sections: [] });
+      await http().post('/books/import/google-books/vol-1').expect(401);
+      await http().post('/books/cover-reports').send({}).expect(401);
+      await http().get('/books/admin/cover-reports').expect(401);
+      await http().get('/books/search').query({ q: 'dune' }).expect(401);
+    });
+  });
+
   describe('GET /books/search', () => {
     it('rejects unauthenticated requests', async () => {
       await http().get('/books/search').query({ q: 'dune' }).expect(401);

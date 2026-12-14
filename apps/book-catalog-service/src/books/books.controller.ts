@@ -15,6 +15,7 @@ import {
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
+import { Public } from '../auth/public.decorator.js';
 import { BooksService } from './books.service.js';
 import {
   bookIdParamSchema,
@@ -53,13 +54,31 @@ import {
 } from './dto/search-books.dto.js';
 
 /**
- * Book discovery and catalog endpoints. All routes require a valid access
- * token (global `AccessTokenGuard`; none are `@Public()`). Admin routes also
+ * Only the explicit guest read routes are public. Other routes require a valid access
+ * token (global `AccessTokenGuard`). Admin routes also
  * require `ADMIN` via `@Roles` / global `RolesGuard`.
  */
 @Controller('books')
 export class BooksController {
   constructor(@Inject(BooksService) private readonly books: BooksService) {}
+
+  @Public()
+  @Get('guest/search')
+  @Header('Cache-Control', 'no-store')
+  guestSearch(
+    @Query({ schema: searchBooksQuerySchema }) query: SearchBooksQuery,
+  ): Promise<BookSearchResponse> {
+    return this.books.search(query);
+  }
+
+  @Public()
+  @Get('guest/discovery')
+  @Header('Cache-Control', 'no-store')
+  guestDiscovery(
+    @Query({ schema: discoveryBooksQuerySchema }) query: DiscoveryBooksQuery,
+  ): Promise<BookDiscoveryResponse> {
+    return this.books.discovery(query);
+  }
 
   @Get('search')
   @Header('Cache-Control', 'no-store')

@@ -19,9 +19,10 @@ describe('Book catalog proxy (e2e)', () => {
   const userUpstream = new MockUpstream();
   const apps: NestFastifyApplication[] = [];
 
-  const createApp = async (
-    bookSettings: { baseUrl: string; timeoutMs: number },
-  ): Promise<NestFastifyApplication> => {
+  const createApp = async (bookSettings: {
+    baseUrl: string;
+    timeoutMs: number;
+  }): Promise<NestFastifyApplication> => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AuthProxySettings)
       .useValue({ baseUrl: authUpstream.baseUrl, timeoutMs: 2000 })
@@ -78,6 +79,37 @@ describe('Book catalog proxy (e2e)', () => {
   const http = () => request(app.getHttpServer());
 
   describe('routing', () => {
+    it('forwards only explicit guest reads without requiring authorization', async () => {
+      await http()
+        .get('/api/books/guest/search')
+        .query({ q: 'dune' })
+        .expect(200);
+      await http().get('/api/books/guest/discovery').expect(200);
+      expect(bookUpstream.requests.map((r) => r.url)).toEqual([
+        '/books/guest/search?q=dune',
+        '/books/guest/discovery',
+      ]);
+      expect(bookUpstream.requests[0].headers.authorization).toBeUndefined();
+      await http().post('/api/books/guest/search').expect(404);
+      await http().get('/api/books/guest/admin').expect(404);
+    });
+
+    it('rate limits guest reads before forwarding to the provider service', async () => {
+      const limited = await createApp({
+        baseUrl: bookUpstream.baseUrl,
+        timeoutMs: 2000,
+      });
+      for (let index = 0; index < 30; index++) {
+        await request(limited.getHttpServer())
+          .get('/api/books/guest/search?q=dune')
+          .expect(200);
+      }
+      const response = await request(limited.getHttpServer())
+        .get('/api/books/guest/search?q=dune')
+        .expect(429);
+      expect(response.headers['retry-after']).toBeDefined();
+      expect(bookUpstream.requests).toHaveLength(30);
+    });
     it('forwards GET /api/books/search with the query string', async () => {
       bookUpstream.respondWith((_req, res) => {
         res.setHeader('content-type', 'application/json');
