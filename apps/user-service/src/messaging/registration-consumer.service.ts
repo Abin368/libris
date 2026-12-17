@@ -5,11 +5,14 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
 import { connect } from 'amqplib';
-import type { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
+import type { ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
 
 import {
+  PermanentEventError,
   REGISTRATION_CONSUMER_ROUTING_KEYS,
+  TransientEventError,
   type RegistrationConsumerRoutingKey,
   type UserRegisteredV1Payload,
   USER_REGISTERED_ROUTING_KEY,
@@ -17,11 +20,15 @@ import {
 import { ProfileProvisioningService } from './profile-provisioning.service.js';
 import { RegistrationConsumerSettings } from './registration-consumer.settings.js';
 
-const PREFETCH = 10;
 const DLX_SUFFIX = '.dlx';
+
+/** Survives sendToQueue retries where fields.routingKey becomes the queue name. */
+export const ORIGINAL_ROUTING_KEY_HEADER = 'x-original-routing-key';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type Unwatch = () => void;
 
 @Injectable()
 export class RegistrationConsumerService
@@ -29,7 +36,19 @@ export class RegistrationConsumerService
 {
   private readonly logger = new Logger(RegistrationConsumerService.name);
   private connection: ChannelModel | undefined;
-  private channel: Channel | undefined;
+  private channel: ConfirmChannel | undefined;
+
+  /** When false, no connect/reconnect work may start and shutdown is in progress. */
+  #running = false;
+  #reconnectAttempt = 0;
+  #reconnectTimer: NodeJS.Timeout | undefined;
+  /** Single-flight guard for connect/start. */
+  #connectInFlight: Promise<void> | undefined;
+  #consumerTag: string | undefined;
+  #unwatchConnection: Unwatch | undefined;
+  #unwatchChannel: Unwatch | undefined;
+  /** In-flight message handlers (for graceful drain). */
+  readonly #inFlight = new Set<Promise<void>>();
 
   constructor(
     @Inject(RegistrationConsumerSettings)
@@ -44,90 +63,569 @@ export class RegistrationConsumerService
       return;
     }
 
-    try {
-      await this.startConsumer();
-      this.logger.log('Profile provisioning consumer started');
-    } catch {
-      this.logger.error('Failed to start profile provisioning consumer');
-    }
+    this.#running = true;
+    void this.#ensureConnected().catch((error) => {
+      this.logger.error(
+        `Unhandled profile provisioning consumer connect error: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    });
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.channel?.close().catch(() => undefined);
-    await this.connection?.close().catch(() => undefined);
+    this.#running = false;
+    this.#clearReconnectTimer();
+
+    const inFlightConnect = this.#connectInFlight;
+    if (inFlightConnect) {
+      await inFlightConnect.catch(() => undefined);
+    }
+
+    const channel = this.channel;
+    const consumerTag = this.#consumerTag;
+    if (channel && consumerTag) {
+      await channel.cancel(consumerTag).catch(() => undefined);
+      this.#consumerTag = undefined;
+    }
+
+    await this.#waitForInFlight(this.settings.shutdownTimeoutMs);
+    await this.#closeSession();
+  }
+
+  /**
+   * Starts or restarts the consumer. Concurrent callers share one attempt.
+   * Exposed for unit tests.
+   */
+  ensureConnectedForTests(): Promise<void> {
+    return this.#ensureConnected();
+  }
+
+  /** Marks the loop as running without connecting. Exposed for unit tests. */
+  enableForTests(): void {
+    this.#running = true;
+  }
+
+  /** Exposed for unit tests that need to observe in-flight tracking. */
+  inFlightCountForTests(): number {
+    return this.#inFlight.size;
+  }
+
+  /**
+   * Dispatches a delivery the same way `consume` does (tracked + catch-all).
+   * Exposed for lifecycle unit tests.
+   */
+  dispatchMessageForTests(msg: ConsumeMessage | null): void {
+    this.#dispatchMessage(msg);
+  }
+
+  /** Exposed for unit tests. */
+  async onMessage(msg: ConsumeMessage | null): Promise<void> {
+    if (msg === null) {
+      return;
+    }
+
+    const settlement = createDeliverySettlement((action) => {
+      if (action === 'ack') {
+        this.#safeAck(msg);
+      } else {
+        this.#safeNack(msg);
+      }
+    });
+
+    const routingKey = resolveDispatchRoutingKey(msg);
+
+    try {
+      const payload = parseUserRegisteredPayload(msg.content);
+
+      if (routingKey === null) {
+        this.logger.warn(
+          'Unknown registration event identity; dead-lettering message',
+        );
+        settlement.nack();
+        return;
+      }
+
+      if (payload.eventType !== USER_REGISTERED_ROUTING_KEY) {
+        throw new PermanentEventError('eventType mismatch');
+      }
+
+      await this.provisioning.handleUserRegistered(payload);
+      settlement.ack();
+    } catch (error) {
+      await this.handleFailure(msg, error, routingKey, settlement);
+    }
+  }
+
+  private async handleFailure(
+    msg: ConsumeMessage,
+    error: unknown,
+    routingKey: RegistrationConsumerRoutingKey | null,
+    settlement: DeliverySettlement,
+  ): Promise<void> {
+    const classified = classifyProvisioningError(error);
+    const permanent = classified === 'permanent';
+    const retries = retryCount(msg);
+    const canRetry =
+      !permanent &&
+      routingKey !== null &&
+      retries < this.settings.maxRetries;
+
+    if (canRetry) {
+      this.logger.warn(
+        `Transient profile provisioning failure (retry ${retries + 1}/${this.settings.maxRetries}): ${
+          error instanceof Error ? error.message : 'unknown'
+        }`,
+      );
+
+      try {
+        await this.publishRetry(msg, routingKey, retries + 1);
+        // Ack only after broker confirm so a lost retry cannot leave us with
+        // neither the original nor a redelivery.
+        settlement.ack();
+      } catch (republishError) {
+        // Do not requeue: republish failure with requeue=true hot-loops forever
+        // because x-retry-count never advances on the original delivery.
+        this.logger.error(
+          `Retry republish could not be confirmed; dead-lettering original: ${
+            republishError instanceof Error
+              ? republishError.message
+              : 'unknown error'
+          }`,
+        );
+        settlement.nack();
+      }
+      return;
+    }
+
+    this.logger.error(
+      `Dead-lettering registration message after ${retries} retries: ${
+        error instanceof Error ? error.message : 'unknown'
+      }`,
+    );
+    settlement.nack();
+  }
+
+  /**
+   * Republish to the work queue and resolve only on a positive publisher
+   * confirm. Rejects on write-buffer backpressure, thrown publish errors, or
+   * negative confirms so the caller can DLQ without requeue hot-loops.
+   */
+  private publishRetry(
+    msg: ConsumeMessage,
+    routingKey: RegistrationConsumerRoutingKey,
+    nextRetryCount: number,
+  ): Promise<void> {
+    const channel = this.channel;
+    if (channel === undefined) {
+      return Promise.reject(
+        new Error('profile provisioning consumer channel closed'),
+      );
+    }
+
+    const headers = {
+      ...msg.properties.headers,
+      'x-retry-count': nextRetryCount,
+      [ORIGINAL_ROUTING_KEY_HEADER]: routingKey,
+    };
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let confirmError: Error | null | undefined;
+      let accepted: boolean | undefined;
+
+      const settle = (): void => {
+        if (settled) {
+          return;
+        }
+
+        if (accepted === false) {
+          settled = true;
+          this.logger.error(
+            'Retry republish returned false (backpressure); treating as unconfirmed',
+          );
+          reject(new Error('retry publish backpressure'));
+          return;
+        }
+
+        if (accepted !== true || confirmError === undefined) {
+          return;
+        }
+
+        settled = true;
+        if (confirmError) {
+          reject(confirmError);
+        } else {
+          resolve();
+        }
+      };
+
+      try {
+        accepted = channel.sendToQueue(
+          this.settings.queue,
+          msg.content,
+          {
+            persistent: true,
+            contentType: msg.properties.contentType,
+            messageId: msg.properties.messageId,
+            headers,
+            type: msg.properties.type,
+            appId: msg.properties.appId,
+            timestamp: msg.properties.timestamp,
+          },
+          (err) => {
+            try {
+              confirmError = err
+                ? err instanceof Error
+                  ? err
+                  : new Error('retry publish negatively confirmed')
+                : null;
+              settle();
+            } catch (callbackError) {
+              this.logger.error(
+                `Retry confirm callback failed: ${
+                  callbackError instanceof Error
+                    ? callbackError.message
+                    : 'unknown error'
+                }`,
+              );
+            }
+          },
+        );
+      } catch (error) {
+        settled = true;
+        reject(
+          error instanceof Error
+            ? error
+            : new Error('retry publish failed'),
+        );
+        return;
+      }
+
+      settle();
+    });
+  }
+
+  #dispatchMessage(msg: ConsumeMessage | null): void {
+    if (msg === null) {
+      return;
+    }
+
+    const task = this.onMessage(msg).catch((error) => {
+      this.logger.error(
+        `Unhandled profile provisioning consumer message error: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    });
+
+    this.#inFlight.add(task);
+    void task.finally(() => {
+      this.#inFlight.delete(task);
+    });
+  }
+
+  async #ensureConnected(): Promise<void> {
+    if (!this.#running || !this.settings.enabled) {
+      return;
+    }
+    if (this.channel !== undefined && this.connection !== undefined) {
+      return;
+    }
+    if (this.#connectInFlight) {
+      return this.#connectInFlight;
+    }
+
+    this.#connectInFlight = this.#connectOnce().finally(() => {
+      this.#connectInFlight = undefined;
+    });
+    return this.#connectInFlight;
+  }
+
+  async #connectOnce(): Promise<void> {
+    try {
+      await this.startConsumer();
+      if (this.#running && this.channel !== undefined) {
+        this.#reconnectAttempt = 0;
+        this.logger.log('Profile provisioning consumer started');
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to start profile provisioning consumer: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      await this.#closeSession();
+      this.#scheduleReconnect();
+    }
   }
 
   private async startConsumer(): Promise<void> {
-    this.connection = await connect(
+    await this.#closeSession();
+
+    const connection = await connect(
       withHeartbeat(this.settings.rabbitUrl, this.settings.heartbeat),
     );
-    this.channel = await this.connection.createChannel();
-    await this.channel.prefetch(PREFETCH);
+    if (!this.#running) {
+      await closeQuietly(connection);
+      return;
+    }
+
+    this.connection = connection;
+    this.#unwatchConnection = watchEmitter(connection, () => {
+      this.#onSessionLost(connection);
+    });
+
+    const channel = await connection.createConfirmChannel();
+    if (!this.#running) {
+      await closeQuietly(channel);
+      await closeQuietly(connection);
+      this.connection = undefined;
+      this.#unwatchConnection?.();
+      this.#unwatchConnection = undefined;
+      return;
+    }
+
+    this.channel = channel;
+    this.#unwatchChannel = watchEmitter(channel, () => {
+      this.#onSessionLost(channel);
+    });
+    await channel.prefetch(this.settings.prefetch);
 
     const dlx = `${this.settings.exchange}${DLX_SUFFIX}`;
 
-    await this.channel.assertExchange(this.settings.exchange, 'topic', {
+    await channel.assertExchange(this.settings.exchange, 'topic', {
       durable: true,
     });
-    await this.channel.assertExchange(dlx, 'direct', { durable: true });
+    await channel.assertExchange(dlx, 'direct', { durable: true });
 
-    await this.channel.assertQueue(this.settings.dlq, { durable: true });
-    await this.channel.bindQueue(
+    await channel.assertQueue(this.settings.dlq, { durable: true });
+    await channel.bindQueue(
       this.settings.dlq,
       dlx,
       this.settings.queue,
     );
 
-    await this.channel.assertQueue(this.settings.queue, {
+    await channel.assertQueue(this.settings.queue, {
       durable: true,
       deadLetterExchange: dlx,
       deadLetterRoutingKey: this.settings.queue,
     });
 
     for (const key of REGISTRATION_CONSUMER_ROUTING_KEYS) {
-      await this.channel.bindQueue(
+      await channel.bindQueue(
         this.settings.queue,
         this.settings.exchange,
         key,
       );
     }
 
-    await this.channel.consume(
-      this.settings.queue,
-      (msg) => {
-        void this.onMessage(msg);
-      },
-      { noAck: false },
-    );
-  }
-
-  async onMessage(msg: ConsumeMessage | null): Promise<void> {
-    if (msg === null || this.channel === undefined) {
+    if (!this.#running) {
+      await this.#closeSession();
       return;
     }
 
-    const routingKey = msg.fields.routingKey;
+    const consumeResult = await channel.consume(
+      this.settings.queue,
+      (msg) => {
+        this.#dispatchMessage(msg);
+      },
+      { noAck: false },
+    );
+    this.#consumerTag = consumeResult.consumerTag;
+  }
 
-    try {
-      const payload = parseUserRegisteredPayload(msg.content);
+  #onSessionLost(source: ChannelModel | ConfirmChannel): void {
+    if (!this.#running) {
+      return;
+    }
+    if (source !== this.connection && source !== this.channel) {
+      return;
+    }
 
-      if (!isRegistrationRoutingKey(routingKey)) {
-        this.channel.ack(msg);
-        return;
-      }
+    this.logger.warn('Profile provisioning consumer broker session lost');
+    this.#unwatchChannel?.();
+    this.#unwatchConnection?.();
+    this.#unwatchChannel = undefined;
+    this.#unwatchConnection = undefined;
+    this.connection = undefined;
+    this.channel = undefined;
+    this.#consumerTag = undefined;
+    this.#scheduleReconnect();
+  }
 
-      if (payload.eventType !== USER_REGISTERED_ROUTING_KEY) {
-        this.channel.ack(msg);
-        return;
-      }
+  #scheduleReconnect(): void {
+    if (!this.#running || !this.settings.enabled) {
+      return;
+    }
+    if (this.#reconnectTimer !== undefined) {
+      return;
+    }
 
-      await this.provisioning.handleUserRegistered(payload);
+    this.#reconnectAttempt += 1;
+    const delayMs = reconnectDelayMs(
+      this.#reconnectAttempt,
+      this.settings.reconnectBaseDelayMs,
+      this.settings.reconnectMaxDelayMs,
+    );
+    this.logger.warn(
+      `Scheduling profile provisioning consumer reconnect attempt ${this.#reconnectAttempt} in ${delayMs} ms`,
+    );
+    this.#reconnectTimer = setTimeout(() => {
+      this.#reconnectTimer = undefined;
+      void this.#ensureConnected().catch((error) => {
+        this.logger.error(
+          `Unhandled profile provisioning consumer reconnect error: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+        );
+      });
+    }, delayMs);
+  }
 
-      this.channel.ack(msg);
-    } catch {
-      this.channel.nack(msg, false, false);
+  #clearReconnectTimer(): void {
+    if (this.#reconnectTimer !== undefined) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = undefined;
     }
   }
+
+  async #waitForInFlight(timeoutMs: number): Promise<void> {
+    if (this.#inFlight.size === 0) {
+      return;
+    }
+
+    const pending = Promise.allSettled(this.#inFlight);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  async #closeSession(): Promise<void> {
+    const channel = this.channel;
+    const connection = this.connection;
+    const consumerTag = this.#consumerTag;
+
+    this.#unwatchChannel?.();
+    this.#unwatchConnection?.();
+    this.#unwatchChannel = undefined;
+    this.#unwatchConnection = undefined;
+    this.channel = undefined;
+    this.connection = undefined;
+    this.#consumerTag = undefined;
+
+    if (channel && consumerTag) {
+      await channel.cancel(consumerTag).catch(() => undefined);
+    }
+    await closeQuietly(channel);
+    await closeQuietly(connection);
+  }
+
+  #safeAck(msg: ConsumeMessage): void {
+    const channel = this.channel;
+    if (channel === undefined) {
+      this.logger.warn(
+        'Skipping ack; channel closed (message eligible for redelivery)',
+      );
+      return;
+    }
+    try {
+      channel.ack(msg);
+    } catch (error) {
+      this.logger.warn(
+        `Ack failed after channel closure: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  #safeNack(msg: ConsumeMessage): void {
+    const channel = this.channel;
+    if (channel === undefined) {
+      this.logger.warn(
+        'Skipping nack; channel closed (message eligible for redelivery)',
+      );
+      return;
+    }
+    try {
+      channel.nack(msg, false, false);
+    } catch (error) {
+      this.logger.warn(
+        `Nack failed after channel closure: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+}
+
+interface DeliverySettlement {
+  ack(): void;
+  nack(): void;
+}
+
+function createDeliverySettlement(
+  settle: (action: 'ack' | 'nack') => void,
+): DeliverySettlement {
+  let settled = false;
+  return {
+    ack(): void {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      settle('ack');
+    },
+    nack(): void {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      settle('nack');
+    },
+  };
+}
+
+/**
+ * Resolve the event routing identity for dispatch.
+ * Prefer fields.routingKey, then the preserved retry header, then allowlisted
+ * properties.type. Never trust arbitrary metadata outside the bound key set.
+ */
+export function resolveDispatchRoutingKey(
+  msg: ConsumeMessage,
+): RegistrationConsumerRoutingKey | null {
+  if (isRegistrationRoutingKey(msg.fields.routingKey)) {
+    return msg.fields.routingKey;
+  }
+
+  const headers = msg.properties.headers;
+  if (headers !== undefined && headers !== null) {
+    const fromHeader = headers[ORIGINAL_ROUTING_KEY_HEADER];
+    if (
+      typeof fromHeader === 'string' &&
+      isRegistrationRoutingKey(fromHeader)
+    ) {
+      return fromHeader;
+    }
+  }
+
+  const fromType = msg.properties.type;
+  if (typeof fromType === 'string' && isRegistrationRoutingKey(fromType)) {
+    return fromType;
+  }
+
+  return null;
 }
 
 function isRegistrationRoutingKey(
@@ -143,11 +641,11 @@ function parseUserRegisteredPayload(buffer: Buffer): UserRegisteredV1Payload {
   try {
     raw = JSON.parse(buffer.toString('utf8'));
   } catch {
-    throw new Error('invalid json');
+    throw new PermanentEventError('invalid json');
   }
 
   if (typeof raw !== 'object' || raw === null) {
-    throw new Error('invalid payload');
+    throw new PermanentEventError('invalid payload');
   }
 
   const record = raw as Record<string, unknown>;
@@ -160,10 +658,64 @@ function parseUserRegisteredPayload(buffer: Buffer): UserRegisteredV1Payload {
     typeof record.userId !== 'string' ||
     !UUID_PATTERN.test(record.userId)
   ) {
-    throw new Error('invalid payload');
+    throw new PermanentEventError('invalid payload');
   }
 
   return record as unknown as UserRegisteredV1Payload;
+}
+
+/**
+ * Classify failures for retry vs DLQ.
+ * Explicit PermanentEventError → permanent.
+ * Explicit TransientEventError / Prisma connectivity / unknown infra → transient.
+ * Malformed input already throws PermanentEventError in parse.
+ */
+export function classifyProvisioningError(
+  error: unknown,
+): 'permanent' | 'transient' {
+  if (error instanceof PermanentEventError) {
+    return 'permanent';
+  }
+  if (error instanceof TransientEventError) {
+    return 'transient';
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    // Unique violations on processed events are handled in provisioning;
+    // remaining known request errors are treated as transient DB issues.
+    return 'transient';
+  }
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    return 'transient';
+  }
+  if (error instanceof Prisma.PrismaClientRustPanicError) {
+    return 'transient';
+  }
+  if (error instanceof Prisma.PrismaClientUnknownRequestError) {
+    return 'transient';
+  }
+  // Default: treat unexpected errors as transient so they are retried then DLQ'd
+  // rather than silently discarded.
+  return 'transient';
+}
+
+function retryCount(msg: ConsumeMessage): number {
+  const headers = msg.properties.headers;
+  if (headers === undefined || headers === null) {
+    return 0;
+  }
+  const value = headers['x-retry-count'];
+  return typeof value === 'number' && value >= 0 ? value : 0;
+}
+
+/** Bounded exponential backoff with ±20% jitter. Exported for unit tests. */
+export function reconnectDelayMs(
+  attempt: number,
+  baseMs: number,
+  maxMs: number,
+): number {
+  const raw = Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt - 1));
+  const jitter = Math.floor(raw * 0.2 * Math.random());
+  return Math.min(maxMs, Math.max(baseMs, raw - jitter));
 }
 
 function withHeartbeat(url: string, heartbeatSec: number): string {
@@ -171,3 +723,47 @@ function withHeartbeat(url: string, heartbeatSec: number): string {
   parsed.searchParams.set('heartbeat', String(heartbeatSec));
   return parsed.toString();
 }
+
+function watchEmitter(
+  emitter: {
+    on(event: string, listener: (...args: unknown[]) => void): unknown;
+    removeListener?(
+      event: string,
+      listener: (...args: unknown[]) => void,
+    ): unknown;
+    off?(event: string, listener: (...args: unknown[]) => void): unknown;
+  },
+  onLost: () => void,
+): Unwatch {
+  const onError = (): void => {
+    onLost();
+  };
+  const onClose = (): void => {
+    onLost();
+  };
+  emitter.on('error', onError);
+  emitter.on('close', onClose);
+  return () => {
+    if (typeof emitter.off === 'function') {
+      emitter.off('error', onError);
+      emitter.off('close', onClose);
+      return;
+    }
+    if (typeof emitter.removeListener === 'function') {
+      emitter.removeListener('error', onError);
+      emitter.removeListener('close', onClose);
+    }
+  };
+}
+
+async function closeQuietly(closable?: {
+  close(): Promise<unknown>;
+}): Promise<void> {
+  try {
+    await closable?.close();
+  } catch {
+    // Already closed or unusable.
+  }
+}
+
+export { TransientEventError, PermanentEventError };

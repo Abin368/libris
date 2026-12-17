@@ -22,7 +22,7 @@ model UserProfile {
   // LB-XXXXXXXX. Nullable only until the existing-row backfill completes; a
   // follow-up migration enforces NOT NULL after verification. Never accept from
   // clients; never regenerate after assignment.
-  librisId String? @unique @map("libris_id") @db.VarChar(8)
+  librisId String @unique @map("libris_id") @db.VarChar(8)
 
   // Length limits are enforced by the database (VarChar). The init_user_schema
   // migration also rejects a blank displayName (CHECK constraint).

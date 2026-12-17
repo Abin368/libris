@@ -18,3 +18,19 @@ export type UserRegisteredV1Payload = {
   readonly aggregateId: string;
   readonly userId: string;
 };
+
+/** Permanently invalid event — dead-letter without retry republish. */
+export class PermanentEventError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermanentEventError';
+  }
+}
+
+/** Transient infrastructure failure — retry with durable republish. */
+export class TransientEventError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TransientEventError';
+  }
+}

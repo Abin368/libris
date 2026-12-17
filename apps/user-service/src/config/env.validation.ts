@@ -24,6 +24,11 @@ export interface EnvironmentVariables {
   PROFILE_PROVISIONING_CONSUMER_ENABLED: boolean;
   PROFILE_PROVISIONING_QUEUE: string;
   PROFILE_PROVISIONING_DLQ: string;
+  PROFILE_PROVISIONING_PREFETCH: number;
+  PROFILE_PROVISIONING_MAX_RETRIES: number;
+  PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS: number;
+  PROFILE_PROVISIONING_RECONNECT_MAX_DELAY_MS: number;
+  PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS: number;
 
   /** Required when outbox publisher or provisioning consumer is enabled. */
   RABBITMQ_URL?: string;
@@ -49,6 +54,11 @@ export const DEFAULT_PROFILE_PROVISIONING_QUEUE =
   'user-service.profile-provisioning';
 export const DEFAULT_PROFILE_PROVISIONING_DLQ =
   'user-service.profile-provisioning.dlq';
+export const DEFAULT_PROFILE_PROVISIONING_PREFETCH = 10;
+export const DEFAULT_PROFILE_PROVISIONING_MAX_RETRIES = 5;
+export const DEFAULT_PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS = 1_000;
+export const DEFAULT_PROFILE_PROVISIONING_RECONNECT_MAX_DELAY_MS = 30_000;
+export const DEFAULT_PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
@@ -166,6 +176,19 @@ const reconnectMaxNotBelowBase = (
   return value;
 };
 
+/** Same idea for the profile provisioning consumer reconnect backoff. */
+const provisioningReconnectMaxNotBelowBase = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('provisioning.reconnectMaxBelowBase');
+  }
+  return value;
+};
+
 /**
  * Normalizes a PEM key loaded from an environment variable, converting escaped
  * `\n` / `\r\n` sequences to real line breaks.
@@ -253,6 +276,36 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(1)
     .max(255)
     .default(DEFAULT_PROFILE_PROVISIONING_DLQ),
+  PROFILE_PROVISIONING_PREFETCH: Joi.number()
+    .integer()
+    .min(1)
+    .max(100)
+    .default(DEFAULT_PROFILE_PROVISIONING_PREFETCH),
+  PROFILE_PROVISIONING_MAX_RETRIES: Joi.number()
+    .integer()
+    .min(0)
+    .max(100)
+    .default(DEFAULT_PROFILE_PROVISIONING_MAX_RETRIES),
+  PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(DEFAULT_PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS),
+  PROFILE_PROVISIONING_RECONNECT_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(300_000)
+    .default(DEFAULT_PROFILE_PROVISIONING_RECONNECT_MAX_DELAY_MS)
+    .custom(provisioningReconnectMaxNotBelowBase)
+    .messages({
+      'provisioning.reconnectMaxBelowBase':
+        '{{#label}} must be greater than or equal to PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS',
+    }),
+  PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(DEFAULT_PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS),
 
   // Required when the outbox publisher or provisioning consumer is enabled.
   RABBITMQ_URL: Joi.string()

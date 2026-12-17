@@ -51,7 +51,13 @@ describe('UserRegistrationBackfillService', () => {
 
     const summary = await service.runBackfill({ batchSize: 2 });
 
-    expect(summary).toEqual({ processed: 2, enqueued: 2, errors: 0 });
+    expect(summary).toEqual({
+      processed: 2,
+      enqueued: 2,
+      errors: 0,
+      dryRun: false,
+      failedUserIds: [],
+    });
     expect(outboxWriter.enqueue).toHaveBeenCalledTimes(2);
     expect(prisma.user.findMany).toHaveBeenCalledTimes(2);
   });
@@ -68,6 +74,74 @@ describe('UserRegistrationBackfillService', () => {
 
     const summary = await service.runBackfill({ batchSize: 10 });
 
-    expect(summary).toEqual({ processed: 1, enqueued: 0, errors: 1 });
+    expect(summary).toEqual({
+      processed: 1,
+      enqueued: 0,
+      errors: 1,
+      dryRun: false,
+      failedUserIds: ['user-1'],
+    });
+  });
+
+  it('dry-run counts without enqueueing', async () => {
+    prisma.user.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'user-1',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    const summary = await service.runBackfill({ dryRun: true });
+
+    expect(summary).toMatchObject({
+      processed: 1,
+      enqueued: 1,
+      dryRun: true,
+      errors: 0,
+    });
+    expect(outboxWriter.enqueue).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('validates batch size', async () => {
+    await expect(service.runBackfill({ batchSize: 0 })).rejects.toBeInstanceOf(
+      RangeError,
+    );
+  });
+
+  it('pages with a stable (createdAt, id) cursor', async () => {
+    const firstCreatedAt = new Date('2026-01-01T00:00:00.000Z');
+    prisma.user.findMany
+      .mockResolvedValueOnce([
+        { id: 'user-1', createdAt: firstCreatedAt },
+        { id: 'user-2', createdAt: firstCreatedAt },
+      ])
+      .mockResolvedValueOnce([]);
+
+    await service.runBackfill({ batchSize: 2 });
+
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        take: 2,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+    );
+    expect(prisma.user.findMany.mock.calls[0]?.[0]).not.toHaveProperty('where');
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        take: 2,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        where: {
+          OR: [
+            { createdAt: { gt: firstCreatedAt } },
+            { createdAt: firstCreatedAt, id: { gt: 'user-2' } },
+          ],
+        },
+      }),
+    );
   });
 });

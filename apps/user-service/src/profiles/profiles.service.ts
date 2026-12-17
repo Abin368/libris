@@ -344,17 +344,38 @@ export class ProfilesService {
     }
   }
 
+  /**
+   * Lazily assigns a Libris ID when a read finds `libris_id` NULL.
+   *
+   * Skips locking when the in-memory row already has an ID. Otherwise opens a
+   * transaction, takes `FOR UPDATE`, re-reads, and assigns only if still NULL
+   * so concurrent readers cannot overwrite each other.
+   */
   private async ensureLibrisIdOnReadIfMissing(
     row: StoredProfileRow,
   ): Promise<StoredProfileRow> {
     if (row.librisId !== null) {
       return row;
     }
-    return await this.prisma.$transaction((tx) =>
-      this.assignLibrisIdWithinTransaction(tx, row),
-    );
+
+    return await this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockProfileById(tx, row.id);
+      if (locked === null) {
+        throw new NotFoundException('Profile not found');
+      }
+      if (locked.librisId !== null) {
+        return locked;
+      }
+      return await this.assignLibrisIdWithinTransaction(tx, locked);
+    });
   }
 
+  /**
+   * Assigns a Libris ID under an existing row lock. Callers must already hold
+   * `FOR UPDATE` on the profile. Uses a conditional update so a concurrent
+   * assignment that committed before this lock was taken is preserved, and
+   * leaves `updated_at` unchanged (assignment is not a profile edit).
+   */
   private async assignLibrisIdWithinTransaction(
     tx: Prisma.TransactionClient,
     row: StoredProfileRow,
@@ -365,12 +386,39 @@ export class ProfilesService {
 
     return await this.librisIds.allocateForInsert(
       async (librisId) => {
-        const updated = await tx.userProfile.update({
-          where: { id: row.id },
-          data: { librisId },
-          select: VERSIONED_PROFILE_SELECT,
-        });
-        return updated;
+        const updated = await tx.$queryRaw<StoredProfileRow[]>`
+          UPDATE "user_profiles"
+          SET "libris_id" = ${librisId}
+          WHERE "id" = ${row.id}::uuid
+            AND "libris_id" IS NULL
+          RETURNING
+            "id",
+            "libris_id" AS "librisId",
+            "display_name" AS "displayName",
+            "bio",
+            "avatar_url" AS "avatarUrl",
+            "preferred_genres" AS "preferredGenres",
+            "profile_version" AS "profileVersion",
+            "created_at" AS "createdAt",
+            "updated_at" AS "updatedAt"
+        `;
+
+        if (updated[0] !== undefined) {
+          return updated[0];
+        }
+
+        // Another transaction assigned while we waited for the lock, or the
+        // conditional update lost a race. Re-read under the same lock.
+        const current = await this.lockProfileById(tx, row.id);
+        if (current === null) {
+          throw new NotFoundException('Profile not found');
+        }
+        if (current.librisId === null) {
+          throw new InternalServerErrorException(
+            'Profile Libris ID assignment failed',
+          );
+        }
+        return current;
       },
       isLibrisIdUniqueViolation,
     );

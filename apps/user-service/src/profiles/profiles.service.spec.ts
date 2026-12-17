@@ -231,6 +231,41 @@ function createFakePrisma(
             return [{ ...created }];
           }
 
+          if (
+            /UPDATE "user_profiles"[\s\S]*SET "libris_id"[\s\S]*AND "libris_id" IS NULL/.test(
+              sql,
+            )
+          ) {
+            if (options.failUpdate) {
+              throw options.failUpdate;
+            }
+            const librisId = values[0] as string;
+            const id = values[1] as string;
+            await acquireLockIfUnlocked(id);
+            const current = readCurrent(id);
+            if (!current || current.librisId !== null) {
+              return [];
+            }
+            for (const row of [...rows.values(), ...stagedRows.values()]) {
+              if (row.id !== id && row.librisId === librisId) {
+                throw new Prisma.PrismaClientKnownRequestError(
+                  'Unique constraint failed',
+                  {
+                    code: 'P2002',
+                    clientVersion: '7.10.1',
+                    meta: { target: ['libris_id'] },
+                  },
+                );
+              }
+            }
+            const updated: StoredRow = {
+              ...current,
+              librisId,
+            };
+            stagedRows.set(id, updated);
+            return [{ ...updated }];
+          }
+
           throw new Error(`Unexpected raw SQL in test: ${sql}`);
         },
         userProfile: {
