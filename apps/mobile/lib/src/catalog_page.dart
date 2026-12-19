@@ -3,7 +3,13 @@ import 'gateway.dart';
 import 'book_grid.dart';
 
 class CatalogPage extends StatefulWidget {
-  const CatalogPage({super.key, required this.gateway, this.search = false});
+  const CatalogPage({
+    super.key,
+    required this.gateway,
+    this.search = false,
+    this.onSelect,
+  });
+  final ValueChanged<Book>? onSelect;
   final Gateway gateway;
   final bool search;
   @override
@@ -63,9 +69,14 @@ class _CatalogPageState extends State<CatalogPage> {
     } catch (failure) {
       if (!mounted || request != generation) return;
       setState(() {
-        error = failure is ApiFailure && failure.status == 429
-            ? 'Too many requests. Please wait a minute and try again.'
-            : 'Books are unavailable right now. Check your connection and try again.';
+        error = switch (failure) {
+          ApiFailure(status: 429) =>
+            'Too many requests. Please wait a minute and try again.',
+          ApiFailure(status: 504) =>
+            'The book catalog took too long to respond. Please try again.',
+          _ =>
+            'Books are unavailable right now. Check your connection and try again.',
+        };
       });
     } finally {
       if (mounted && request == generation) setState(() => loading = false);
@@ -163,7 +174,11 @@ class _CatalogPageState extends State<CatalogPage> {
                   ),
                 ),
               if (books.isNotEmpty)
-                BookGrid(books: books, gateway: widget.gateway),
+                BookGrid(
+                  books: books,
+                  gateway: widget.gateway,
+                  onSelect: widget.onSelect,
+                ),
               if (error != null)
                 SliverToBoxAdapter(
                   child: Padding(

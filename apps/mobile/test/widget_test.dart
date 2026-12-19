@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libris_mobile/src/app.dart';
+import 'package:libris_mobile/src/book_grid.dart';
 import 'package:libris_mobile/src/gateway.dart';
 
 class FakeGateway extends Gateway {
@@ -25,6 +26,34 @@ class FakeGateway extends Gateway {
 }
 
 void main() {
+  testWidgets('covers use browser embedding and preserve the supplied URL', (
+    tester,
+  ) async {
+    const url = 'https://books.google.com/books/content?id=volume&zoom=1';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: BookCover(book: Book('Dune', [], coverUrl: url)),
+      ),
+    );
+    final provider =
+        tester.widget<Image>(find.byType(Image)).image as NetworkImage;
+    expect(provider.url, url);
+    expect(provider.webHtmlElementStrategy, WebHtmlElementStrategy.prefer);
+    expect(provider.headers, isNull);
+  });
+
+  testWidgets('invalid covers show the title without a network request', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: BookCover(book: Book('Dune', [], coverUrl: 'file:///cover.png')),
+      ),
+    );
+    expect(find.text('Dune'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+  });
+
   testWidgets(
     'launches book grid; login is only visible under left profile icon',
     (tester) async {

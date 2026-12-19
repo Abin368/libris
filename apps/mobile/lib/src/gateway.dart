@@ -3,6 +3,7 @@ import 'transport_native.dart'
     if (dart.library.js_interop) 'transport_web.dart';
 import 'package:flutter/foundation.dart';
 import 'review.dart';
+import 'user_profile.dart';
 
 class Gateway {
   Gateway(this.origin) {
@@ -26,6 +27,18 @@ class Gateway {
   bool get signedIn => _token != null;
 
   Future<List<Book>> discover() async {
+    try {
+      return await _discoverOnce();
+    } on ApiFailure catch (failure) {
+      if (failure.status != 504) rethrow;
+      // Catalog can finish populating its shelf cache after Gateway times out.
+      // Retry this read once, leaving rate limits and writes untouched.
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return _discoverOnce();
+    }
+  }
+
+  Future<List<Book>> _discoverOnce() async {
     final data =
         await _request('GET', '/api/books/guest/discovery')
             as Map<String, dynamic>;
@@ -124,6 +137,21 @@ class Gateway {
     }
   }
 
+  Future<UserProfile> myProfile() async {
+    final data = await _authenticated('GET', '/api/users/me');
+    return UserProfile.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<UserProfile> updateProfile(
+    UserProfile original,
+    UserProfile edited,
+  ) async {
+    final changes = edited.changesFrom(original);
+    if (changes.isEmpty) return original;
+    final data = await _authenticated('PATCH', '/api/users/me', body: changes);
+    return UserProfile.fromJson(data as Map<String, dynamic>);
+  }
+
   Future<String> resolveBook(String volumeId) async {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(volumeId)) {
       throw const ApiFailure(400);
@@ -132,6 +160,75 @@ class Gateway {
         await _authenticated('POST', '/api/books/import/google-books/$volumeId')
             as Map<String, dynamic>;
     return data['book']['id'] as String;
+  }
+
+  // The Gateway lists entries by page and addresses individual entries by
+  // library ID, which is distinct from the catalog book ID.
+  Future<LibraryEntry?> libraryEntry(String bookId) async {
+    final session = _session;
+    var offset = 0;
+    while (true) {
+      final page =
+          await _authenticated('GET', '/api/library?limit=100&offset=$offset')
+              as Map<String, dynamic>;
+      if (session != _session) throw const ApiFailure(401);
+      final items = (page['items'] as List).cast<Map<String, dynamic>>();
+      for (final item in items) {
+        if (item['bookId'] == bookId) {
+          return LibraryEntry(item['id'] as String, item['status'] == 'READ');
+        }
+      }
+      offset += items.length;
+      if (offset >= (page['total'] as int)) return null;
+      if (items.isEmpty) throw const ApiFailure(502);
+    }
+  }
+
+  Future<ShelfPage> readBooks({int offset = 0}) async {
+    final page =
+        await _authenticated(
+              'GET',
+              '/api/library?status=READ&limit=20&offset=$offset',
+            )
+            as Map<String, dynamic>;
+    final entries = (page['items'] as List)
+        .map(
+          (item) =>
+              (entryId: item['id'] as String, bookId: item['bookId'] as String),
+        )
+        .toList();
+    return (entries: entries, total: page['total'] as int);
+  }
+
+  Future<void> removeFromShelf(String entryId) async {
+    await _authenticated(
+      'DELETE',
+      '/api/library/${Uri.encodeComponent(entryId)}',
+    );
+  }
+
+  Future<Book> storedBook(String id) async {
+    final data = await _authenticated(
+      'GET',
+      '/api/books/${Uri.encodeComponent(id)}',
+    );
+    return Book.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> markAsRead(String bookId, LibraryEntry? entry) async {
+    if (entry?.read == true) return;
+    final result = await _authenticated(
+      entry == null ? 'POST' : 'PATCH',
+      entry == null
+          ? '/api/library'
+          : '/api/library/${Uri.encodeComponent(entry.id)}/status',
+      body: {if (entry == null) 'bookId': bookId, 'status': 'READ'},
+    );
+    if (result is! Map ||
+        result['bookId'] != bookId ||
+        result['status'] != 'READ') {
+      throw const ApiFailure(502);
+    }
   }
 
   Future<Review?> myReview(String bookId) async {
@@ -184,6 +281,15 @@ class Gateway {
   }
 
   void close() => _transport.close();
+}
+
+typedef ShelfEntry = ({String entryId, String bookId});
+typedef ShelfPage = ({List<ShelfEntry> entries, int total});
+
+class LibraryEntry {
+  const LibraryEntry(this.id, this.read);
+  final String id;
+  final bool read;
 }
 
 class ApiFailure implements Exception {

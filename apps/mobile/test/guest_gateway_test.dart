@@ -4,6 +4,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:libris_mobile/src/gateway.dart';
 
 void main() {
+  for (final statuses in [
+    [504, 200],
+    [504, 504],
+    [429],
+  ]) {
+    test('guest discovery bounds retries for $statuses', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final gateway = Gateway(Uri.parse('http://127.0.0.1:${server.port}'));
+      addTearDown(() async {
+        gateway.close();
+        await server.close(force: true);
+      });
+      var count = 0;
+      server.listen((request) async {
+        expect(request.method, 'GET');
+        expect(request.uri.path, '/api/books/guest/discovery');
+        request.response.statusCode = count < statuses.length
+            ? statuses[count]
+            : 500;
+        count++;
+        request.response.write(
+          '{"sections":[{"status":"ok","books":[{"providerVolumeId":"vol","title":"Dune","authors":[]}]}]}',
+        );
+        await request.response.close();
+      });
+      if (statuses.last == 200) {
+        expect((await gateway.discover()).single.title, 'Dune');
+      } else {
+        await expectLater(
+          gateway.discover(),
+          throwsA(
+            isA<ApiFailure>().having((e) => e.status, 'status', statuses.last),
+          ),
+        );
+      }
+      expect(count, statuses.length);
+    });
+  }
   test(
     'guest discovery and search use explicit routes without tokens or refresh',
     () async {

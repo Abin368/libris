@@ -4,16 +4,15 @@ import 'review.dart';
 import 'review_editor.dart';
 
 class BookReviews extends StatefulWidget {
-  const BookReviews({super.key, required this.gateway, required this.volumeId});
+  const BookReviews({super.key, required this.gateway, required this.bookId});
   final Gateway gateway;
-  final String volumeId;
+  final String bookId;
 
   @override
   State<BookReviews> createState() => _BookReviewsState();
 }
 
 class _BookReviewsState extends State<BookReviews> {
-  String? bookId;
   ReviewPage? page;
   Review? mine;
   final reviews = <String, Review>{};
@@ -24,7 +23,7 @@ class _BookReviewsState extends State<BookReviews> {
   @override
   void initState() {
     super.initState();
-    if (widget.gateway.signedIn) load();
+    load();
   }
 
   Future<void> load({bool more = false}) async {
@@ -39,11 +38,9 @@ class _BookReviewsState extends State<BookReviews> {
     });
     try {
       final gateway = widget.gateway;
-      bookId ??= await gateway.resolveBook(widget.volumeId);
+      if (!more) mine = await gateway.myReview(widget.bookId);
       if (!mounted) return;
-      if (!more) mine = await gateway.myReview(bookId!);
-      if (!mounted) return;
-      final result = await gateway.reviews(bookId!, offset: offset);
+      final result = await gateway.reviews(widget.bookId, offset: offset);
       page = result;
       // Count server rows even when the reader's own review is pinned above.
       offset += result.items.length;
@@ -64,8 +61,11 @@ class _BookReviewsState extends State<BookReviews> {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) =>
-          ReviewEditor(gateway: widget.gateway, bookId: bookId!, review: mine),
+      builder: (_) => ReviewEditor(
+        gateway: widget.gateway,
+        bookId: widget.bookId,
+        review: mine,
+      ),
     );
     if (mounted && saved == true) await load();
   }
@@ -162,10 +162,6 @@ class _BookReviewsState extends State<BookReviews> {
       children: [
         Text('Ratings & reviews', style: theme.textTheme.titleLarge),
         const SizedBox(height: 12),
-        if (!widget.gateway.signedIn)
-          const Text(
-            'Sign in from Profile to rate this book and read reviews.',
-          ),
         if (summary != null) ...[
           Wrap(
             spacing: 12,

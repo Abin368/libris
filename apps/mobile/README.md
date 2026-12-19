@@ -25,11 +25,14 @@ GATEWAY_ORIGIN must be an origin without /api, credentials, query or fragment. R
 - Guest search supports pages of 40 books; tapping a cover opens its supplied book information.
 - Login and logout appear only under Profile. Browse routes never trigger a sign-in redirect.
 - Signed-in book details resolve the Google Books volume through the Gateway catalog import route without adding it to the library. Ratings (1–5 stars), optional reviews (up to 5,000 characters), editing, deletion and paginated written reviews require the Review Service. Guests see a sign-in prompt.
+- **Profile → My Shelf** lists completed books. Select **Mark as read** to search by title, author or ISBN, select a book and confirm completion. Returning to the list refreshes it. Book details also support marking a book as read.
+- **Remove from shelf** asks for confirmation before deleting the selected library entry, including progress and completion date. Ratings and reviews remain saved.
+- **Profile → Update profile** edits display name, bio, avatar URL and preferred genres. Only changed fields are sent to the authenticated user endpoint.
 - In-memory access token and refresh cookie, serialized refresh and a single retry after 401.
 - No credentials written to disk. Restarting the app requires login.
 - No direct Google Books, database or service access.
 
-Persistent secure sessions, registration, library management, push notifications and app-store branding/signing are future work. com.libris.libris_mobile is a provisional application identifier; confirm ownership before distribution.
+Persistent secure sessions, registration, other library actions, push notifications and app-store branding/signing are future work. com.libris.libris_mobile is a provisional application identifier; confirm ownership before distribution.
 
 ## Layout
 

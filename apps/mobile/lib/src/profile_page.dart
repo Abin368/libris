@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import 'book_actions.dart';
+import 'catalog_page.dart';
 import 'gateway.dart';
+import 'read_books_page.dart';
+import 'profile_editor.dart';
+import 'user_profile.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, required this.gateway});
@@ -12,6 +17,63 @@ class _ProfilePageState extends State<ProfilePage> {
   final email = TextEditingController(), password = TextEditingController();
   bool busy = false;
   String? error;
+  String? displayName;
+
+  Future<void> editProfile() async {
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    final saved = await Navigator.of(context).push<UserProfile>(
+      MaterialPageRoute(builder: (_) => ProfileEditor(gateway: widget.gateway)),
+    );
+    if (!mounted || saved == null) return;
+    setState(() => displayName = saved.displayName);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Profile updated')));
+  }
+
+  Future<void> chooseBook() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageContext) => Scaffold(
+          appBar: AppBar(title: const Text('Mark as read')),
+          body: SafeArea(
+            child: CatalogPage(
+              gateway: widget.gateway,
+              search: true,
+              onSelect: (book) => showDialog<void>(
+                context: pageContext,
+                builder: (dialogContext) => AlertDialog(
+                  scrollable: true,
+                  title: Text(book.title),
+                  content: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (book.authors.isNotEmpty) ...[
+                        Text(book.authors.join(', ')),
+                        const SizedBox(height: 20),
+                      ],
+                      BookActions(
+                        gateway: widget.gateway,
+                        volumeId: book.id,
+                        showReviews: false,
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> submit() async {
     if (busy) return;
@@ -28,6 +90,7 @@ class _ProfilePageState extends State<ProfilePage> {
     try {
       if (widget.gateway.signedIn) {
         await widget.gateway.logout();
+        displayName = null;
       } else {
         await widget.gateway.login(email.text, password.text);
         password.clear();
@@ -67,7 +130,9 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: 24),
           Text(
-            widget.gateway.signedIn ? 'Your profile' : 'Welcome to Libris',
+            widget.gateway.signedIn
+                ? displayName ?? 'Your profile'
+                : 'Welcome to Libris',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineMedium,
           ),
@@ -75,7 +140,7 @@ class _ProfilePageState extends State<ProfilePage> {
           Text(
             widget.gateway.signedIn
                 ? 'You are signed in as ${email.text.trim()}.'
-                : 'Explore freely. Sign in to your reading life.',
+                : 'Sign in to mark books as read and save your ratings.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white60),
           ),
@@ -102,11 +167,37 @@ class _ProfilePageState extends State<ProfilePage> {
               decoration: const InputDecoration(labelText: 'Password'),
             ),
             const SizedBox(height: 24),
+            FilledButton(
+              onPressed: busy ? null : submit,
+              child: const Text('Sign in'),
+            ),
+          ] else ...[
+            FilledButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => ReadBooksPage(
+                          gateway: widget.gateway,
+                          chooseBook: chooseBook,
+                        ),
+                      ),
+                    ),
+              icon: const Icon(Icons.shelves),
+              label: const Text('My Shelf'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: busy ? null : editProfile,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Update profile'),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: busy ? null : submit,
+              child: const Text('Sign out'),
+            ),
           ],
-          FilledButton(
-            onPressed: busy ? null : submit,
-            child: Text(widget.gateway.signedIn ? 'Sign out' : 'Sign in'),
-          ),
           if (busy)
             const Padding(
               padding: EdgeInsets.all(20),

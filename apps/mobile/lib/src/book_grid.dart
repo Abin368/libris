@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 import 'gateway.dart';
-import 'book_reviews.dart';
+import 'book_actions.dart';
 
 class BookGrid extends StatelessWidget {
-  const BookGrid({super.key, required this.books, required this.gateway});
+  const BookGrid({
+    super.key,
+    required this.books,
+    required this.gateway,
+    this.onSelect,
+  });
+  final ValueChanged<Book>? onSelect;
   final Gateway gateway;
   final List<Book> books;
 
@@ -43,47 +49,57 @@ class BookGrid extends StatelessWidget {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () => showModalBottomSheet<void>(
-                      context: context,
-                      showDragHandle: true,
-                      isScrollControlled: true,
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-                      ),
-                      builder: (context) => SafeArea(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                book.title,
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineSmall,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                book.authors.join(', '),
-                                style: const TextStyle(color: Colors.white60),
-                              ),
-                              if (book.description case final description?) ...[
-                                const SizedBox(height: 20),
+                    onTap: () {
+                      if (onSelect != null) {
+                        onSelect!(book);
+                        return;
+                      }
+                      showModalBottomSheet<void>(
+                        context: context,
+                        showDragHandle: true,
+                        isScrollControlled: true,
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+                        ),
+                        builder: (context) => SafeArea(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  description.replaceAll(
-                                    RegExp(r'<[^>]*>'),
-                                    '',
+                                  book.title,
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.headlineSmall,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  book.authors.join(', '),
+                                  style: const TextStyle(color: Colors.white60),
+                                ),
+                                if (book.description
+                                    case final description?) ...[
+                                  const SizedBox(height: 20),
+                                  Text(
+                                    description.replaceAll(
+                                      RegExp(r'<[^>]*>'),
+                                      '',
+                                    ),
                                   ),
+                                ],
+                                const Divider(height: 36),
+                                BookActions(
+                                  gateway: gateway,
+                                  volumeId: book.id,
                                 ),
                               ],
-                              const Divider(height: 36),
-                              BookReviews(gateway: gateway, volumeId: book.id),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                     child: ExcludeSemantics(child: BookCover(book: book)),
                   ),
                 ),
@@ -110,6 +126,8 @@ class BookCover extends StatelessWidget {
     }
     return Image.network(
       uri.toString(),
+      // Google Books permits image embedding but omits CORS headers for byte reads.
+      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
