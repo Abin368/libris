@@ -83,14 +83,87 @@ class Gateway {
     return response.body.isEmpty ? null : jsonDecode(response.body);
   }
 
+  Future<EmailChallenge> requestPasswordReset(String email) => _emailChallenge(
+    '/api/auth/password-reset/request',
+    {'email': email.trim().toLowerCase()},
+  );
+
+  Future<EmailChallenge> resendPasswordReset(String challengeId) =>
+      _emailChallenge('/api/auth/password-reset/resend', {
+        'challengeId': challengeId,
+      });
+
+  Future<EmailChallenge> _emailChallenge(
+    String path,
+    Map<String, String> body,
+  ) async {
+    final data =
+        await _request('POST', path, body: body) as Map<String, dynamic>;
+    return EmailChallenge(
+      data['challengeId'] as String,
+      data['resendAvailableIn'] as int,
+    );
+  }
+
+  Future<String> verifyPasswordReset(String challengeId, String otp) async {
+    final data =
+        await _request(
+              'POST',
+              '/api/auth/password-reset/verify',
+              body: {'challengeId': challengeId, 'otp': otp},
+            )
+            as Map<String, dynamic>;
+    return data['resetToken'] as String;
+  }
+
+  Future<void> completePasswordReset(
+    String token,
+    String password,
+    String confirmation,
+  ) async {
+    await _request(
+      'POST',
+      '/api/auth/password-reset/complete',
+      body: {
+        'resetToken': token,
+        'password': password,
+        'confirmPassword': confirmation,
+      },
+    );
+  }
+
   Future<void> login(String email, String password) async {
     final data = await _request(
       'POST',
       '/api/auth/login',
       body: {'email': email.trim(), 'password': password},
     );
+    _acceptSession(data);
+  }
+
+  Future<EmailChallenge> register(String email, String password) =>
+      _emailChallenge('/api/auth/register', {
+        'email': email.trim().toLowerCase(),
+        'password': password,
+      });
+
+  Future<EmailChallenge> resendRegistration(String id) =>
+      _emailChallenge('/api/auth/register/resend', {'challengeId': id});
+
+  Future<void> verifyRegistration(String id, String otp) async {
+    final data = await _request(
+      'POST',
+      '/api/auth/register/verify',
+      body: {'challengeId': id, 'otp': otp},
+    );
+    _acceptSession(data);
+  }
+
+  void _acceptSession(Object? data) {
+    final token = (data as Map<String, dynamic>)['accessToken'] as String;
+    if (token.isEmpty) throw const ApiFailure(401);
     _session++;
-    _token = (data as Map<String, dynamic>)['accessToken'] as String;
+    _token = token;
   }
 
   Future<void> _refresh() async {
@@ -290,6 +363,12 @@ class LibraryEntry {
   const LibraryEntry(this.id, this.read);
   final String id;
   final bool read;
+}
+
+class EmailChallenge {
+  const EmailChallenge(this.id, this.resendSeconds);
+  final String id;
+  final int resendSeconds;
 }
 
 class ApiFailure implements Exception {

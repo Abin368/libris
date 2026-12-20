@@ -4,6 +4,7 @@ import 'catalog_page.dart';
 import 'gateway.dart';
 import 'read_books_page.dart';
 import 'profile_editor.dart';
+import 'email_auth_page.dart';
 import 'user_profile.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -70,6 +71,32 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> openEmailAuth({required bool register}) async {
+    FocusScope.of(context).unfocus();
+    password.clear();
+    setState(() => error = null);
+    final address = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => EmailAuthPage(
+          register: register,
+          gateway: widget.gateway,
+          initialEmail: email.text.trim(),
+        ),
+      ),
+    );
+    if (!mounted || address == null) return;
+    setState(() => email.text = address);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          register
+              ? 'Account created. Welcome to Libris!'
+              : 'Password updated. Sign in with your new password.',
         ),
       ),
     );
@@ -170,6 +197,15 @@ class _ProfilePageState extends State<ProfilePage> {
             FilledButton(
               onPressed: busy ? null : submit,
               child: const Text('Sign in'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () => openEmailAuth(register: false),
+              child: const Text('Forgot password?'),
+            ),
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => openEmailAuth(register: true),
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('Create account'),
             ),
           ] else ...[
             FilledButton.icon(

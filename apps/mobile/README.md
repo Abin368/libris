@@ -32,7 +32,11 @@ GATEWAY_ORIGIN must be an origin without /api, credentials, query or fragment. R
 - No credentials written to disk. Restarting the app requires login.
 - No direct Google Books, database or service access.
 
-Persistent secure sessions, registration, other library actions, push notifications and app-store branding/signing are future work. com.libris.libris_mobile is a provisional application identifier; confirm ownership before distribution.
+On Profile, choose **Create account** and enter an email and a 12 to 128 character password. The Gateway routes under /api/auth/register start registration, resend the code and verify it. Successful verification signs you in.
+
+Choose **Forgot password?** to request a six-digit email code, verify it and set a new password through /api/auth/password-reset. Sign in again after resetting. Both forms follow the server resend cooldown. Email delivery depends on Auth service configuration. Development console delivery does not send mail to an inbox.
+
+Persistent secure sessions, other library actions, push notifications and app-store branding/signing are future work. com.libris.libris_mobile is a provisional application identifier; confirm ownership before distribution.
 
 ## Layout
 
