@@ -11,7 +11,15 @@
     "dev:all": "pnpm dev:infra && pnpm dev",
     "build:apps": "turbo run build --concurrency=2",
     "start:all": "pnpm dev:infra && turbo run start:prod --concurrency=12",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "libris:help": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 help",
+    "libris:doctor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 doctor",
+    "libris:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 setup",
+    "libris:up": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 up",
+    "libris:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 status",
+    "libris:logs": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 logs",
+    "libris:down": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/libris.ps1 down",
+    "libris:test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/libris/Libris.Tests.ps1"
   },
   "keywords": [],
   "author": "",

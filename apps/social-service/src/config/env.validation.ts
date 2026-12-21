@@ -37,6 +37,10 @@ export interface EnvironmentVariables {
   OUTBOX_RECONNECT_BASE_DELAY_MS: number;
   OUTBOX_RECONNECT_MAX_DELAY_MS: number;
   OUTBOX_SHUTDOWN_TIMEOUT_MS: number;
+
+  SOCIAL_ENGAGEMENT_ENABLED: boolean;
+  SOCIAL_COMMENT_RATE_LIMIT: number;
+  SOCIAL_COMMENT_RATE_WINDOW_MS: number;
 }
 
 export const DEFAULT_JWT_ISSUER = 'libris-auth';
@@ -318,4 +322,15 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .min(1000)
     .max(60_000)
     .default(10_000),
+
+  // Likes and comments need the add_activity_engagement migration; keep this
+  // false until it has been applied.
+  SOCIAL_ENGAGEMENT_ENABLED: Joi.boolean().default(false),
+  // Per-user cap on new activity comments (independent of gateway IP limits).
+  SOCIAL_COMMENT_RATE_LIMIT: Joi.number().integer().min(1).max(1000).default(20),
+  SOCIAL_COMMENT_RATE_WINDOW_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(86_400_000)
+    .default(600_000),
 });

@@ -544,6 +544,21 @@ describe('envValidationSchema (profile provisioning consumer settings)', () => {
     });
   });
 
+  it('leaves the block projection consumer off by default', () => {
+    const { error, value } = validate();
+    expect(error).toBeUndefined();
+    expect(value.BLOCK_PROJECTION_CONSUMER_ENABLED).toBe(false);
+    expect(value.BLOCK_PROJECTION_QUEUE).toBe('user-service.block-projection');
+  });
+
+  it('requires RABBITMQ_URL when the block projection consumer is enabled', () => {
+    const { error } = validate({
+      BLOCK_PROJECTION_CONSUMER_ENABLED: 'true',
+      RABBITMQ_URL: undefined,
+    });
+    expect(error?.message).toContain('"RABBITMQ_URL" is required');
+  });
+
   it('rejects reconnect max below base', () => {
     const { error } = validate({
       PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS: 5_000,

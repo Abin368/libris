@@ -3,14 +3,19 @@ export type NotificationType =
   | 'REVIEW_PUBLISHED'
   | 'BOOK_COMPLETED'
   | 'READING_STARTED'
-  | 'COVER_ISSUE_REPORTED';
+  | 'COVER_ISSUE_REPORTED'
+  | 'FRIEND_REQUEST_SENT'
+  | 'FRIEND_REQUEST_ACCEPTED'
+  | 'ACTIVITY_LIKED'
+  | 'ACTIVITY_COMMENTED';
 
 export type NotificationResourceType =
   | 'USER'
   | 'BOOK'
   | 'REVIEW'
   | 'LIBRARY_ENTRY'
-  | 'COVER_REPORT';
+  | 'COVER_REPORT'
+  | 'ACTIVITY';
 
 export interface NotificationItem {
   id: string;
@@ -49,7 +54,16 @@ export function notificationHref(item: NotificationItem): string | null {
     }
     return '/admin/catalog/covers';
   }
-  if (item.type === 'USER_FOLLOWED' && item.actorId) {
+  if (item.type === 'FRIEND_REQUEST_SENT') {
+    return '/friends?tab=requests';
+  }
+  if (item.resourceType === 'ACTIVITY' && item.resourceId) {
+    return `/activity/${encodeURIComponent(item.resourceId)}`;
+  }
+  if (
+    (item.type === 'USER_FOLLOWED' || item.type === 'FRIEND_REQUEST_ACCEPTED') &&
+    item.actorId
+  ) {
     return `/users/${item.actorId}`;
   }
   if (
@@ -62,6 +76,10 @@ export function notificationHref(item: NotificationItem): string | null {
     return `/users/${item.actorId}`;
   }
   return null;
+}
+
+export function notificationLinkLabel(item: NotificationItem): string {
+  return item.type === 'FRIEND_REQUEST_SENT' ? 'Respond' : 'View';
 }
 
 /** Admin-portal-safe href; never points outside `/admin`. */

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,9 +32,25 @@ vi.mock('next/link', () => ({
 }));
 
 vi.mock('@/stores/auth-store', () => ({
-  useAuthStore: (selector: (state: { logout: () => Promise<void> }) => unknown) =>
-    selector({ logout: vi.fn() }),
+  useAuthStore: (
+    selector: (state: {
+      logout: () => Promise<void>;
+      role: 'ADMIN' | 'USER' | null;
+      accessToken: string | null;
+    }) => unknown,
+  ) => selector({ logout: vi.fn(), role: 'ADMIN', accessToken: null }),
 }));
+
+function renderSidebar() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AdminSidebar />
+    </QueryClientProvider>,
+  );
+}
 
 describe('AdminSidebar', () => {
   afterEach(() => {
@@ -46,7 +63,7 @@ describe('AdminSidebar', () => {
   });
 
   it('renders admin navigation with active cover catalog state', () => {
-    render(<AdminSidebar />);
+    renderSidebar();
 
     expect(screen.getAllByRole('link', { name: /cover catalog/i }).length).toBeGreaterThan(
       0,

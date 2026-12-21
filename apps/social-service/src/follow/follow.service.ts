@@ -7,6 +7,7 @@ import {
 
 import { OutboxWriterService } from '../outbox/outbox-writer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { BlockQueryService } from '../friendship/block-query.service.js';
 import { UserServiceClient } from '../user-service/user-service.client.js';
 import { UserServiceError } from '../user-service/user-service.errors.js';
 import type {
@@ -16,6 +17,7 @@ import type {
 } from '../social/dto/social-response.dto.js';
 import { toActorDto } from '../social/dto/social-response.dto.js';
 import type { PaginationQuery } from '../social/dto/social-params.dto.js';
+import { acquirePairLock } from '../friendship/pair.js';
 import { toUserFollowedOutboxEvent } from './events/user-followed.event.js';
 import { toUserUnfollowedOutboxEvent } from './events/user-unfollowed.event.js';
 
@@ -25,6 +27,7 @@ export class FollowService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(UserServiceClient) private readonly users: UserServiceClient,
     @Inject(OutboxWriterService) private readonly outbox: OutboxWriterService,
+    @Inject(BlockQueryService) private readonly blocks: BlockQueryService,
   ) {}
 
   async follow(
@@ -45,6 +48,10 @@ export class FollowService {
       throw error;
     }
 
+    if (await this.blocks.isHiddenPair(followerId, followingId)) {
+      throw new NotFoundException('User not found');
+    }
+
     const existing = await this.prisma.follow.findUnique({
       where: {
         followerId_followingId: { followerId, followingId },
@@ -54,24 +61,47 @@ export class FollowService {
       return { created: false };
     }
 
+    let created = true;
     await this.prisma.$transaction(async (tx) => {
-      const created = await tx.follow.create({
-        data: { followerId, followingId },
+      await acquirePairLock(tx, followerId, followingId);
+      if (await this.blocks.isHiddenPair(followerId, followingId)) {
+        throw new NotFoundException('User not found');
+      }
+      const current = await tx.follow.findUnique({
+        where: {
+          followerId_followingId: { followerId, followingId },
+        },
       });
-      await this.outbox.enqueue(
-        tx,
-        toUserFollowedOutboxEvent({
-          followId: created.id,
-          followerId,
-          followingId,
-        }),
-      );
+      if (current !== null) {
+        created = false;
+        return;
+      }
+      try {
+        const row = await tx.follow.create({
+          data: { followerId, followingId },
+        });
+        await this.outbox.enqueue(
+          tx,
+          toUserFollowedOutboxEvent({
+            followId: row.id,
+            followerId,
+            followingId,
+          }),
+        );
+      } catch (error) {
+        if (isUniqueConstraintViolation(error)) {
+          created = false;
+          return;
+        }
+        throw error;
+      }
     });
-    return { created: true };
+    return { created };
   }
 
   async unfollow(followerId: string, followingId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      await acquirePairLock(tx, followerId, followingId);
       const existing = await tx.follow.findUnique({
         where: {
           followerId_followingId: { followerId, followingId },
@@ -97,11 +127,18 @@ export class FollowService {
     userId: string,
     query: PaginationQuery,
     authorization: string,
+    viewerId: string,
   ): Promise<PaginatedFollowListDto> {
+    await this.assertListVisible(viewerId, userId);
+    const hidden = await this.blocks.hiddenPeerIds(viewerId);
+    const where = {
+      followingId: userId,
+      ...(hidden.length > 0 ? { followerId: { notIn: hidden } } : {}),
+    };
     const [total, rows] = await Promise.all([
-      this.prisma.follow.count({ where: { followingId: userId } }),
+      this.prisma.follow.count({ where }),
       this.prisma.follow.findMany({
-        where: { followingId: userId },
+        where,
         orderBy: { createdAt: 'desc' },
         skip: query.offset,
         take: query.limit,
@@ -132,11 +169,18 @@ export class FollowService {
     userId: string,
     query: PaginationQuery,
     authorization: string,
+    viewerId: string,
   ): Promise<PaginatedFollowListDto> {
+    await this.assertListVisible(viewerId, userId);
+    const hidden = await this.blocks.hiddenPeerIds(viewerId);
+    const where = {
+      followerId: userId,
+      ...(hidden.length > 0 ? { followingId: { notIn: hidden } } : {}),
+    };
     const [total, rows] = await Promise.all([
-      this.prisma.follow.count({ where: { followerId: userId } }),
+      this.prisma.follow.count({ where }),
       this.prisma.follow.findMany({
-        where: { followerId: userId },
+        where,
         orderBy: { createdAt: 'desc' },
         skip: query.offset,
         take: query.limit,
@@ -167,8 +211,12 @@ export class FollowService {
     userId: string,
     authorization: string,
   ): Promise<MyFollowingDto> {
+    const hidden = await this.blocks.hiddenPeerIds(userId);
     const rows = await this.prisma.follow.findMany({
-      where: { followerId: userId },
+      where: {
+        followerId: userId,
+        ...(hidden.length > 0 ? { followingId: { notIn: hidden } } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: { followingId: true },
     });
@@ -198,6 +246,36 @@ export class FollowService {
       where: { followerId: viewerId },
       select: { followingId: true },
     });
-    return [viewerId, ...follows.map((f) => f.followingId)];
+    const hidden = await this.blocks.hiddenIdsAmong(
+      viewerId,
+      follows.map((f) => f.followingId),
+    );
+    return [
+      viewerId,
+      ...follows
+        .map((f) => f.followingId)
+        .filter((id) => !hidden.has(id)),
+    ];
   }
+
+  private async assertListVisible(
+    viewerId: string,
+    profileUserId: string,
+  ): Promise<void> {
+    if (viewerId === profileUserId) {
+      return;
+    }
+    if (await this.blocks.isHiddenPair(viewerId, profileUserId)) {
+      throw new NotFoundException('User not found');
+    }
+  }
+}
+
+function isUniqueConstraintViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
 }

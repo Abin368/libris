@@ -41,6 +41,24 @@ import type {
   UpdateProfileInput,
   NotificationItem,
 } from '@/lib/types';
+import type {
+  AcceptFriendRequestResponse,
+  DiscoveryParams,
+  PaginatedBlocks,
+  PaginatedDiscovery,
+  PaginatedFriendRequests,
+  PaginatedFriends,
+  SendFriendRequestInput,
+  SendFriendRequestResponse,
+} from '@/lib/friends';
+import type {
+  ActivityComment,
+  ActivityItem,
+  CursorPageParams,
+  FriendFeedPage,
+  LikeState,
+  PaginatedComments,
+} from '@/lib/social';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -152,6 +170,30 @@ async function apiFetch<T>(
   }
 
   return body as T;
+}
+
+function paginationQueryString(params: ListSocialParams = {}): string {
+  const search = new URLSearchParams();
+  if (params.limit !== undefined) {
+    search.set('limit', String(params.limit));
+  }
+  if (params.offset !== undefined) {
+    search.set('offset', String(params.offset));
+  }
+  const query = search.toString();
+  return query ? `?${query}` : '';
+}
+
+function cursorQueryString(params: CursorPageParams = {}): string {
+  const search = new URLSearchParams();
+  if (params.limit !== undefined) {
+    search.set('limit', String(params.limit));
+  }
+  if (params.cursor) {
+    search.set('cursor', params.cursor);
+  }
+  const query = search.toString();
+  return query ? `?${query}` : '';
 }
 
 function recommendationQueryString(
@@ -659,6 +701,59 @@ export const api = {
     );
   },
 
+  listFriendFeed(params: CursorPageParams = {}) {
+    return apiFetch<FriendFeedPage>(
+      `/api/social/feed/friends${cursorQueryString(params)}`,
+    );
+  },
+
+  getActivity(activityId: string) {
+    return apiFetch<ActivityItem>(
+      `/api/social/activities/${encodeURIComponent(activityId)}`,
+    );
+  },
+
+  likeActivity(activityId: string) {
+    return apiFetch<LikeState>(
+      `/api/social/activities/${encodeURIComponent(activityId)}/like`,
+      { method: 'POST' },
+    );
+  },
+
+  unlikeActivity(activityId: string) {
+    return apiFetch<LikeState>(
+      `/api/social/activities/${encodeURIComponent(activityId)}/like`,
+      { method: 'DELETE' },
+    );
+  },
+
+  listActivityComments(activityId: string, params: CursorPageParams = {}) {
+    return apiFetch<PaginatedComments>(
+      `/api/social/activities/${encodeURIComponent(activityId)}/comments${cursorQueryString(params)}`,
+    );
+  },
+
+  addActivityComment(activityId: string, body: string) {
+    return apiFetch<ActivityComment>(
+      `/api/social/activities/${encodeURIComponent(activityId)}/comments`,
+      { method: 'POST', body: JSON.stringify({ body }) },
+    );
+  },
+
+  editActivityComment(activityId: string, commentId: string, body: string) {
+    return apiFetch<ActivityComment>(
+      `/api/social/activities/${encodeURIComponent(activityId)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'PATCH', body: JSON.stringify({ body }) },
+    );
+  },
+
+  deleteActivityComment(activityId: string, commentId: string) {
+    return apiFetch<null>(
+      `/api/social/activities/${encodeURIComponent(activityId)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   myFollowing() {
     return apiFetch<MyFollowingResponse>('/api/social/follow/me');
   },
@@ -677,6 +772,92 @@ export const api = {
   unfollowUser(userId: string) {
     return apiFetch<null>(
       `/api/social/follow/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  searchReaders(params: DiscoveryParams) {
+    const search = new URLSearchParams({ q: params.q });
+    if (params.limit !== undefined) {
+      search.set('limit', String(params.limit));
+    }
+    if (params.offset !== undefined) {
+      search.set('offset', String(params.offset));
+    }
+    return apiFetch<PaginatedDiscovery>(
+      `/api/social/discovery/profiles?${search}`,
+    );
+  },
+
+  sendFriendRequest(input: SendFriendRequestInput) {
+    return apiFetch<SendFriendRequestResponse>('/api/social/friend-requests', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  listIncomingFriendRequests(params: ListSocialParams = {}) {
+    return apiFetch<PaginatedFriendRequests>(
+      `/api/social/friend-requests/incoming${paginationQueryString(params)}`,
+    );
+  },
+
+  listOutgoingFriendRequests(params: ListSocialParams = {}) {
+    return apiFetch<PaginatedFriendRequests>(
+      `/api/social/friend-requests/outgoing${paginationQueryString(params)}`,
+    );
+  },
+
+  acceptFriendRequest(requestId: string) {
+    return apiFetch<AcceptFriendRequestResponse>(
+      `/api/social/friend-requests/${encodeURIComponent(requestId)}/accept`,
+      { method: 'POST' },
+    );
+  },
+
+  rejectFriendRequest(requestId: string) {
+    return apiFetch<null>(
+      `/api/social/friend-requests/${encodeURIComponent(requestId)}/reject`,
+      { method: 'POST' },
+    );
+  },
+
+  cancelFriendRequest(requestId: string) {
+    return apiFetch<null>(
+      `/api/social/friend-requests/${encodeURIComponent(requestId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  listFriends(params: ListSocialParams = {}) {
+    return apiFetch<PaginatedFriends>(
+      `/api/social/friends${paginationQueryString(params)}`,
+    );
+  },
+
+  unfriend(userId: string) {
+    return apiFetch<null>(
+      `/api/social/friends/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  listBlocks(params: ListSocialParams = {}) {
+    return apiFetch<PaginatedBlocks>(
+      `/api/social/blocks${paginationQueryString(params)}`,
+    );
+  },
+
+  blockUser(userId: string) {
+    return apiFetch<{ blockedId: string }>(
+      `/api/social/blocks/${encodeURIComponent(userId)}`,
+      { method: 'POST' },
+    );
+  },
+
+  unblockUser(userId: string) {
+    return apiFetch<null>(
+      `/api/social/blocks/${encodeURIComponent(userId)}`,
       { method: 'DELETE' },
     );
   },

@@ -9,6 +9,18 @@ export interface SocialActor {
   id: string;
   displayName: string;
   avatarUrl: string | null;
+  librisId?: string | null;
+}
+
+/**
+ * Null when engagement is disabled on the server, and for any viewer who is
+ * not the activity owner or an accepted friend (likes and comments hidden).
+ */
+export interface ActivityEngagement {
+  likeCount: number;
+  commentCount: number;
+  likedByViewer: boolean;
+  canInteract: boolean;
 }
 
 export interface SocialBook {
@@ -27,6 +39,7 @@ export interface ActivityItem {
   metadata: Record<string, string | number | boolean | null>;
   reviewId: string | null;
   libraryEntryId: string | null;
+  engagement?: ActivityEngagement | null;
 }
 
 export interface PaginatedActivities {
@@ -34,6 +47,41 @@ export interface PaginatedActivities {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface CursorPageParams {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface FriendFeedPage {
+  items: ActivityItem[];
+  nextCursor: string | null;
+}
+
+export interface LikeState {
+  activityId: string;
+  liked: boolean;
+  likeCount: number;
+}
+
+export const COMMENT_MAX_LENGTH = 1000;
+
+export interface ActivityComment {
+  id: string;
+  activityId: string;
+  author: SocialActor;
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
+export interface PaginatedComments {
+  items: ActivityComment[];
+  total: number;
+  nextCursor: string | null;
 }
 
 export interface FollowListItem {
@@ -169,6 +217,77 @@ export function activityMetadataLine(item: ActivityItem): string | null {
   }
 
   return null;
+}
+
+export interface ActivityProgress {
+  currentPage: number;
+  totalPages: number | null;
+  percent: number | null;
+}
+
+export function activityProgress(item: ActivityItem): ActivityProgress | null {
+  if (item.activityType !== 'READING_PROGRESS_UPDATED') {
+    return null;
+  }
+  const currentPage = metadataNumber(item.metadata, 'currentPage');
+  if (currentPage === null) {
+    return null;
+  }
+  const total = metadataNumber(item.metadata, 'totalPagesSnapshot');
+  const totalPages = total !== null && total > 0 ? total : null;
+  const percent =
+    totalPages !== null
+      ? Math.min(100, Math.round((currentPage / totalPages) * 100))
+      : null;
+  return { currentPage, totalPages, percent };
+}
+
+export function formatLikeCount(count: number): string {
+  return count === 1 ? '1 like' : `${count} likes`;
+}
+
+export function formatCommentCount(count: number): string {
+  return count === 1 ? '1 comment' : `${count} comments`;
+}
+
+const ACTIVITY_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Activity id from a route segment, or `null` when it is missing, not valid
+ * percent-encoding, or not a UUID. Never throws.
+ */
+export function parseActivityIdParam(
+  raw: string | string[] | undefined,
+): string | null {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return null;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  return ACTIVITY_ID_PATTERN.test(decoded) ? decoded : null;
+}
+
+/** User-facing message for a failed like or comment request. */
+export function engagementErrorMessage(status: number | undefined): string {
+  switch (status) {
+    case 400:
+      return 'Comments must be between 1 and 1000 characters.';
+    case 403:
+      return 'You do not have permission to do that.';
+    case 404:
+      return 'This activity is no longer available.';
+    case 429:
+      return 'You are doing that too often. Try again shortly.';
+    case 503:
+      return 'Likes and comments are not available yet.';
+    default:
+      return 'Something went wrong. Try again.';
+  }
 }
 
 export function describeActivity(item: ActivityItem): string {

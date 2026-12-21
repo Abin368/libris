@@ -23,6 +23,12 @@ export const socialKeys = {
   all: ['social'] as const,
   feed: (params: ListSocialParams) =>
     [...socialKeys.all, 'feed', params] as const,
+  friendFeed: (limit: number) =>
+    [...socialKeys.all, 'friend-feed', { limit }] as const,
+  activity: (activityId: string) =>
+    [...socialKeys.all, 'activity', activityId] as const,
+  comments: (activityId: string) =>
+    [...socialKeys.all, 'comments', activityId] as const,
   userActivities: (userId: string, params: ListSocialParams) =>
     [...socialKeys.all, 'activities', userId, params] as const,
   followers: (userId: string, params: ListSocialParams) =>

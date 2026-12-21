@@ -690,7 +690,8 @@ describe('NotificationConsumerService reconnection and shutdown', () => {
   });
 
   async function flushMicrotasks(): Promise<void> {
-    for (let i = 0; i < 20; i += 1) {
+    // Startup awaits one bindQueue per routing key before consume().
+    for (let i = 0; i < 60; i += 1) {
       await Promise.resolve();
     }
   }

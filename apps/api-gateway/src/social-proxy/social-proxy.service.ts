@@ -15,13 +15,31 @@ export type SocialServicePath =
   | '/social/follow/me'
   | '/social/follow/me/counts'
   | '/social/feed'
+  | '/social/feed/friends'
+  | '/social/discovery/profiles'
+  | '/social/friend-requests'
+  | '/social/friend-requests/incoming'
+  | '/social/friend-requests/outgoing'
+  | '/social/friends'
+  | '/social/blocks'
   | `/social/follow/${string}`
   | `/social/followers/${string}`
   | `/social/following/${string}`
-  | `/social/users/${string}/activities`;
+  | `/social/users/${string}/activities`
+  | `/social/friend-requests/${string}/accept`
+  | `/social/friend-requests/${string}/reject`
+  | `/social/friend-requests/${string}`
+  | `/social/friends/${string}`
+  | `/social/blocks/${string}`
+  | `/social/activities/${string}`
+  | `/social/activities/${string}/like`
+  | `/social/activities/${string}/comments`
+  | `/social/activities/${string}/comments/${string}`;
+
+export type SocialUpstreamMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export interface SocialUpstreamRequest {
-  method: 'GET' | 'POST' | 'DELETE';
+  method: SocialUpstreamMethod;
   /** Fixed social-service path chosen by the route. Never client-supplied. */
   path: SocialServicePath;
   /** Raw query string as sent by the client, without the leading `?`. */

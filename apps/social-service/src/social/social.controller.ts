@@ -17,7 +17,12 @@ import {
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { FollowService } from '../follow/follow.service.js';
+import {
+  activityIdParamSchema,
+  type ActivityIdParam,
+} from '../engagement/dto/engagement.dto.js';
 import { ActivitiesService } from './activities.service.js';
+import { cursorPageQuerySchema, type CursorPageQuery } from './dto/cursor.js';
 import {
   paginationQuerySchema,
   userIdParamSchema,
@@ -25,7 +30,9 @@ import {
   type UserIdParam,
 } from './dto/social-params.dto.js';
 import type {
+  ActivityItemDto,
   FollowCountsDto,
+  FriendFeedPageDto,
   MyFollowingDto,
   PaginatedActivitiesDto,
   PaginatedFollowListDto,
@@ -68,6 +75,7 @@ export class SocialController {
   @Get('followers/:userId')
   @Header('Cache-Control', 'no-store')
   listFollowers(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('userId', { schema: userIdParamSchema }) userId: UserIdParam,
     @Query({ schema: paginationQuerySchema }) query: PaginationQuery,
     @Headers('authorization') authorization: string | undefined,
@@ -76,12 +84,14 @@ export class SocialController {
       userId,
       query,
       requireBearer(authorization),
+      user.id,
     );
   }
 
   @Get('following/:userId')
   @Header('Cache-Control', 'no-store')
   listFollowing(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('userId', { schema: userIdParamSchema }) userId: UserIdParam,
     @Query({ schema: paginationQuerySchema }) query: PaginationQuery,
     @Headers('authorization') authorization: string | undefined,
@@ -90,6 +100,7 @@ export class SocialController {
       userId,
       query,
       requireBearer(authorization),
+      user.id,
     );
   }
 
@@ -122,9 +133,39 @@ export class SocialController {
     );
   }
 
+  @Get('feed/friends')
+  @Header('Cache-Control', 'no-store')
+  friendFeed(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query({ schema: cursorPageQuerySchema }) query: CursorPageQuery,
+    @Headers('authorization') authorization: string | undefined,
+  ): Promise<FriendFeedPageDto> {
+    return this.activities.getFriendFeed(
+      user.id,
+      query,
+      requireBearer(authorization),
+    );
+  }
+
+  @Get('activities/:activityId')
+  @Header('Cache-Control', 'no-store')
+  activity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('activityId', { schema: activityIdParamSchema })
+    activityId: ActivityIdParam,
+    @Headers('authorization') authorization: string | undefined,
+  ): Promise<ActivityItemDto> {
+    return this.activities.getActivity(
+      user.id,
+      activityId,
+      requireBearer(authorization),
+    );
+  }
+
   @Get('users/:userId/activities')
   @Header('Cache-Control', 'no-store')
   userActivities(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('userId', { schema: userIdParamSchema }) userId: UserIdParam,
     @Query({ schema: paginationQuerySchema }) query: PaginationQuery,
     @Headers('authorization') authorization: string | undefined,
@@ -133,6 +174,7 @@ export class SocialController {
       userId,
       query,
       requireBearer(authorization),
+      user.id,
     );
   }
 }

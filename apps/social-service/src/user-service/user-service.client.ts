@@ -74,6 +74,125 @@ export class UserServiceClient {
     return this.parseProfile(payload, userId);
   }
 
+  async getProfileByLibrisId(
+    librisId: string,
+    authorization: string,
+  ): Promise<PublicUserProfile> {
+    const url = `${this.settings.baseUrl}/profiles/by-libris-id/${encodeURIComponent(librisId)}`;
+
+    let response: Response;
+    try {
+      response = await this.fetchFn(url, {
+        method: 'GET',
+        headers: {
+          authorization,
+          accept: 'application/json',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(this.settings.timeoutMs),
+      });
+    } catch (error) {
+      const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+      this.logger.error(
+        `GET /profiles/by-libris-id upstream ${isTimeout ? 'timed out' : 'failed'}`,
+      );
+      throw new UserServiceError(
+        isTimeout ? 'TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+      );
+    }
+
+    if (response.status === 404) {
+      throw new UserServiceError('NOT_FOUND');
+    }
+
+    if (!response.ok) {
+      this.logger.error(
+        `GET /profiles/by-libris-id upstream returned ${response.status}`,
+      );
+      throw new UserServiceError('UPSTREAM_UNAVAILABLE');
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new UserServiceError('INVALID_RESPONSE');
+    }
+
+    if (typeof payload !== 'object' || payload === null) {
+      throw new UserServiceError('INVALID_RESPONSE');
+    }
+    const record = payload as Record<string, unknown>;
+    if (typeof record.id !== 'string') {
+      throw new UserServiceError('INVALID_RESPONSE');
+    }
+    return this.toPublicProfile(record);
+  }
+
+  async searchProfiles(
+    query: { q: string; limit: number; offset: number },
+    authorization: string,
+  ): Promise<{
+    items: PublicUserProfile[];
+    total: number;
+    limit: number;
+    offset: number;
+  }> {
+    const params = new URLSearchParams({
+      q: query.q,
+      limit: String(query.limit),
+      offset: String(query.offset),
+    });
+    const url = `${this.settings.baseUrl}/profiles/search?${params.toString()}`;
+
+    let response: Response;
+    try {
+      response = await this.fetchFn(url, {
+        method: 'GET',
+        headers: {
+          authorization,
+          accept: 'application/json',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(this.settings.timeoutMs),
+      });
+    } catch (error) {
+      const isTimeout = error instanceof Error && error.name === 'TimeoutError';
+      this.logger.error(
+        `GET /profiles/search upstream ${isTimeout ? 'timed out' : 'failed'}`,
+      );
+      throw new UserServiceError(
+        isTimeout ? 'TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+      );
+    }
+
+    if (!response.ok) {
+      this.logger.error(
+        `GET /profiles/search upstream returned ${response.status}`,
+      );
+      throw new UserServiceError('UPSTREAM_UNAVAILABLE');
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new UserServiceError('INVALID_RESPONSE');
+    }
+
+    if (typeof payload !== 'object' || payload === null) {
+      throw new UserServiceError('INVALID_RESPONSE');
+    }
+    const record = payload as Record<string, unknown>;
+    const items = this.parseBatch(record);
+    const total = typeof record.total === 'number' ? record.total : items.length;
+    const limit =
+      typeof record.limit === 'number' ? record.limit : query.limit;
+    const offset =
+      typeof record.offset === 'number' ? record.offset : query.offset;
+    return { items, total, limit, offset };
+  }
+
   async getProfilesBatch(
     ids: readonly string[],
     authorization: string,

@@ -7,6 +7,7 @@ import { BookCatalogModule } from './book-catalog/book-catalog.module.js';
 import { envFilePaths } from './config/env-file-paths.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { FollowModule } from './follow/follow.module.js';
+import { FriendshipModule } from './friendship/friendship.module.js';
 import { HealthController } from './health/health.controller.js';
 import { ActivityConsumerModule } from './messaging/activity-consumer.module.js';
 import { OutboxPublisherModule } from './outbox/outbox-publisher.module.js';
@@ -26,6 +27,7 @@ import { UserServiceModule } from './user-service/user-service.module.js';
     UserServiceModule,
     BookCatalogModule,
     FollowModule,
+    FriendshipModule,
     SocialModule,
     ActivityConsumerModule,
     OutboxPublisherModule,

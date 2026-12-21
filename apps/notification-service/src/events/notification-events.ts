@@ -5,6 +5,11 @@ export const READING_STARTED_ROUTING_KEY = 'ReadingStarted.v1' as const;
 export const BOOK_COMPLETED_ROUTING_KEY = 'BookCompleted.v1' as const;
 export const REVIEW_PUBLISHED_ROUTING_KEY = 'ReviewPublished.v1' as const;
 export const COVER_ISSUE_REPORTED_ROUTING_KEY = 'CoverIssueReported.v1' as const;
+export const FRIEND_REQUEST_SENT_ROUTING_KEY = 'FriendRequestSent.v1' as const;
+export const FRIEND_REQUEST_ACCEPTED_ROUTING_KEY =
+  'FriendRequestAccepted.v1' as const;
+export const ACTIVITY_LIKED_ROUTING_KEY = 'ActivityLiked.v1' as const;
+export const ACTIVITY_COMMENTED_ROUTING_KEY = 'ActivityCommented.v1' as const;
 
 /** Expected CoverIssueReported payload version from Book Catalog. */
 export const COVER_ISSUE_REPORTED_EVENT_VERSION = 1 as const;
@@ -26,6 +31,10 @@ export const NOTIFICATION_CONSUMER_ROUTING_KEYS = [
   BOOK_COMPLETED_ROUTING_KEY,
   REVIEW_PUBLISHED_ROUTING_KEY,
   COVER_ISSUE_REPORTED_ROUTING_KEY,
+  FRIEND_REQUEST_SENT_ROUTING_KEY,
+  FRIEND_REQUEST_ACCEPTED_ROUTING_KEY,
+  ACTIVITY_LIKED_ROUTING_KEY,
+  ACTIVITY_COMMENTED_ROUTING_KEY,
 ] as const;
 
 export type NotificationConsumerRoutingKey =
@@ -50,12 +59,23 @@ export interface LibrisDomainEventPayload {
   readonly followingId?: string;
   /** Follow events: the user who followed / unfollowed. */
   readonly followerId?: string;
+  /** Friend request events. */
+  readonly requestId?: string;
+  readonly requesterId?: string;
+  readonly recipientId?: string;
+  readonly friendshipId?: string;
   /** CoverIssueReported.v1: cover-report row id. */
   readonly reportId?: string;
   /** CoverIssueReported.v1: MISSING | INCORRECT | WRONG_EDITION | OTHER. */
   readonly issueType?: string;
   /** CoverIssueReported.v1: book title snapshot (nullable). */
   readonly bookTitle?: string | null;
+  /** ActivityLiked.v1 / ActivityCommented.v1. */
+  readonly activityId?: string;
+  readonly activityOwnerId?: string;
+  readonly activityType?: string;
+  readonly likeId?: string;
+  readonly commentId?: string;
 }
 
 export class PermanentEventError extends Error {

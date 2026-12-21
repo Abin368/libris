@@ -57,8 +57,8 @@ export default function NotificationsPage() {
           <div>
             <h1 className="font-display text-4xl text-ink">Notifications</h1>
             <p className="mt-2 max-w-2xl text-sm text-ink/65">
-              Follows, reviews, and reading milestones from people you care
-              about.
+              Friend requests, follows, reviews, and reading milestones from
+              people you care about.
             </p>
           </div>
           <button

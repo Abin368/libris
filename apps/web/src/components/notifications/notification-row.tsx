@@ -6,6 +6,7 @@ import type { NotificationItem } from '@/lib/notifications';
 import {
   formatNotificationDate,
   notificationHref,
+  notificationLinkLabel,
 } from '@/lib/notifications';
 
 export function NotificationRow({
@@ -42,7 +43,7 @@ export function NotificationRow({
               href={href}
               className="mt-2 inline-block text-sm text-teal underline-offset-4 hover:underline"
             >
-              View
+              {notificationLinkLabel(item)}
             </Link>
           ) : null}
         </div>

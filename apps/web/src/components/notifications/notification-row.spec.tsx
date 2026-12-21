@@ -41,6 +41,26 @@ describe('NotificationRow', () => {
     expect(onMarkRead).toHaveBeenCalledWith(item.id);
   });
 
+  it('offers a Respond link for incoming friend requests', () => {
+    render(
+      <NotificationRow
+        item={{
+          ...item,
+          type: 'FRIEND_REQUEST_SENT',
+          title: 'Friend request',
+          message: 'Someone sent you a friend request',
+        }}
+        onMarkRead={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Friend request')).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Respond' }).getAttribute('href'),
+    ).toBe('/friends?tab=requests');
+    expect(screen.getByRole('button', { name: 'Mark read' })).toBeTruthy();
+  });
+
   it('hides mark read when already read', () => {
     render(
       <NotificationRow

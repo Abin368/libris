@@ -74,6 +74,71 @@ describe('api social methods', () => {
     expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
   });
 
+  it('calls friend feed, activity and engagement routes', async () => {
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ items: [], nextCursor: null }))
+      .mockResolvedValueOnce(json({ items: [], nextCursor: null }))
+      .mockResolvedValueOnce(json({ id: 'a1' }))
+      .mockResolvedValueOnce(json({ activityId: 'a1', liked: true, likeCount: 1 }))
+      .mockResolvedValueOnce(json({ activityId: 'a1', liked: false, likeCount: 0 }))
+      .mockResolvedValueOnce(json({ items: [], total: 0, nextCursor: null }))
+      .mockResolvedValueOnce(json({ id: 'c1' }, 201))
+      .mockResolvedValueOnce(json({ id: 'c1' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.listFriendFeed();
+    await api.listFriendFeed({ limit: 12, cursor: 'abc+/=' });
+    await api.getActivity('a1');
+    await api.likeActivity('a1');
+    await api.unlikeActivity('a1');
+    await api.listActivityComments('a1', { limit: 20 });
+    await api.addActivityComment('a1', 'Great pick');
+    await api.editActivityComment('a1', 'c1', 'Edited');
+    await api.deleteActivityComment('a1', 'c1');
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0]![0]).toBe('/api/social/feed/friends');
+    expect(calls[1]![0]).toBe(
+      '/api/social/feed/friends?limit=12&cursor=abc%2B%2F%3D',
+    );
+    expect(calls[2]![0]).toBe('/api/social/activities/a1');
+    expect(calls[3]![0]).toBe('/api/social/activities/a1/like');
+    expect(calls[3]![1].method).toBe('POST');
+    expect(calls[4]![1].method).toBe('DELETE');
+    expect(calls[5]![0]).toBe('/api/social/activities/a1/comments?limit=20');
+    expect(calls[6]![1].method).toBe('POST');
+    expect(calls[6]![1].body).toBe(JSON.stringify({ body: 'Great pick' }));
+    expect(calls[7]![0]).toBe('/api/social/activities/a1/comments/c1');
+    expect(calls[7]![1].method).toBe('PATCH');
+    expect(calls[8]![1].method).toBe('DELETE');
+    expect(new Headers(calls[3]![1].headers).get('Authorization')).toBe(
+      'Bearer access-token',
+    );
+  });
+
+  it('never sends a requester id with engagement requests', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ id: 'c1' }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.addActivityComment('a1', 'Hello');
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).not.toMatch(/user/i);
+    expect(JSON.parse(String(init.body))).toEqual({ body: 'Hello' });
+  });
+
   it('loads followers, following, profile and counts', async () => {
     const fetchMock = vi
       .fn()

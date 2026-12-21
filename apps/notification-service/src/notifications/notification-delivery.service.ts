@@ -1,10 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
+  ACTIVITY_COMMENTED_ROUTING_KEY,
+  ACTIVITY_LIKED_ROUTING_KEY,
   BOOK_COMPLETED_ROUTING_KEY,
   COVER_ISSUE_REPORTED_EVENT_VERSION,
   COVER_ISSUE_REPORTED_ROUTING_KEY,
   COVER_ISSUE_TYPES,
+  FRIEND_REQUEST_ACCEPTED_ROUTING_KEY,
+  FRIEND_REQUEST_SENT_ROUTING_KEY,
   PermanentEventError,
   READING_STARTED_ROUTING_KEY,
   REVIEW_PUBLISHED_ROUTING_KEY,
@@ -50,6 +54,22 @@ export class NotificationDeliveryService {
   ): Promise<void> {
     if (routingKey === COVER_ISSUE_REPORTED_ROUTING_KEY) {
       await this.handleCoverIssueReported(payload, eventId);
+      return;
+    }
+
+    if (
+      routingKey === FRIEND_REQUEST_SENT_ROUTING_KEY ||
+      routingKey === FRIEND_REQUEST_ACCEPTED_ROUTING_KEY
+    ) {
+      await this.handleFriendRequestLifecycle(routingKey, payload, eventId);
+      return;
+    }
+
+    if (
+      routingKey === ACTIVITY_LIKED_ROUTING_KEY ||
+      routingKey === ACTIVITY_COMMENTED_ROUTING_KEY
+    ) {
+      await this.handleActivityEngagement(routingKey, payload, eventId);
       return;
     }
 
@@ -190,6 +210,160 @@ export class NotificationDeliveryService {
       deliveryKey: `${eventId}:${followingId}`,
       createdAt: parseOccurredAt(payload.occurredAt),
     });
+  }
+
+  private async handleFriendRequestLifecycle(
+    routingKey:
+      | typeof FRIEND_REQUEST_SENT_ROUTING_KEY
+      | typeof FRIEND_REQUEST_ACCEPTED_ROUTING_KEY,
+    payload: LibrisDomainEventPayload,
+    eventId: string,
+  ): Promise<void> {
+    const requesterId = payload.requesterId;
+    const recipientId = payload.recipientId;
+    const requestId = payload.requestId ?? payload.aggregateId;
+
+    if (
+      typeof requesterId !== 'string' ||
+      !UUID_PATTERN.test(requesterId) ||
+      typeof recipientId !== 'string' ||
+      !UUID_PATTERN.test(recipientId) ||
+      requesterId === recipientId ||
+      typeof requestId !== 'string' ||
+      !UUID_PATTERN.test(requestId)
+    ) {
+      throw new PermanentEventError('invalid friend-request identities');
+    }
+
+    if (payload.eventVersion !== 1) {
+      throw new PermanentEventError('unsupported friend-request event version');
+    }
+
+    const sent = routingKey === FRIEND_REQUEST_SENT_ROUTING_KEY;
+    const notifyRecipientId = sent ? recipientId : requesterId;
+    const actorId = sent ? requesterId : recipientId;
+
+    await this.insertIdempotent({
+      recipientId: notifyRecipientId,
+      type: sent ? 'FRIEND_REQUEST_SENT' : 'FRIEND_REQUEST_ACCEPTED',
+      actorId,
+      resourceType: 'USER',
+      resourceId: actorId,
+      title: sent ? 'Friend request' : 'Friend request accepted',
+      message: sent
+        ? 'Someone sent you a friend request'
+        : 'Someone accepted your friend request',
+      eventId,
+      deliveryKey: `${eventId}:${notifyRecipientId}`,
+      createdAt: parseOccurredAt(payload.occurredAt),
+    });
+  }
+
+  /**
+   * Notifies the activity owner. Spam controls:
+   * - a like notifies at most once per (activity, liker), even across
+   *   unlike/re-like cycles, via a deterministic delivery key;
+   * - a new comment is skipped while the owner still has an unread comment
+   *   notification from the same reader on the same activity. The check and
+   *   insert run in one transaction under an advisory lock for that
+   *   (owner, reader, activity), so concurrent deliveries cannot both insert.
+   *
+   * Intentional, documented behaviour: notifications are a delivered record
+   * and are not retracted. An unlike, a deleted comment, an unfriend or a
+   * block after delivery leaves the notification in place. Its copy carries
+   * no comment text, and the deep link re-checks friend-only access in Social
+   * Service, so a removed or no-longer-visible activity shows as unavailable.
+   * This service keeps no block projection; it only learns of engagement that
+   * Social Service already authorised at write time.
+   */
+  private async handleActivityEngagement(
+    routingKey:
+      | typeof ACTIVITY_LIKED_ROUTING_KEY
+      | typeof ACTIVITY_COMMENTED_ROUTING_KEY,
+    payload: LibrisDomainEventPayload,
+    eventId: string,
+  ): Promise<void> {
+    const actorId = payload.userId;
+    const ownerId = payload.activityOwnerId;
+    const activityId = payload.activityId;
+
+    if (
+      !isUuid(actorId) ||
+      !isUuid(ownerId) ||
+      !isUuid(activityId)
+    ) {
+      throw new PermanentEventError('invalid activity engagement identities');
+    }
+    if (payload.eventVersion !== 1) {
+      throw new PermanentEventError(
+        'unsupported activity engagement event version',
+      );
+    }
+    if (actorId === ownerId) {
+      return;
+    }
+
+    const liked = routingKey === ACTIVITY_LIKED_ROUTING_KEY;
+    const subject = activitySubject(payload.activityType);
+    const createdAt = parseOccurredAt(payload.occurredAt);
+
+    if (liked) {
+      await this.insertIdempotent({
+        recipientId: ownerId,
+        type: 'ACTIVITY_LIKED',
+        actorId,
+        resourceType: 'ACTIVITY',
+        resourceId: activityId,
+        title: 'New like',
+        message: `A friend liked ${subject}`,
+        eventId,
+        deliveryKey: `activity-like:${activityId}:${actorId}`,
+        createdAt,
+      });
+      return;
+    }
+
+    if (!isUuid(payload.commentId)) {
+      throw new PermanentEventError('ActivityCommented missing commentId');
+    }
+    const lockKey = `activity-comment-notification:${ownerId}:${actorId}:${activityId}`;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0::bigint))`;
+        const unread = await tx.notification.findFirst({
+          where: {
+            recipientId: ownerId,
+            type: 'ACTIVITY_COMMENTED',
+            actorId,
+            resourceId: activityId,
+            readAt: null,
+          },
+          select: { id: true },
+        });
+        if (unread !== null) {
+          return;
+        }
+        await tx.notification.create({
+          data: {
+            recipientId: ownerId,
+            type: 'ACTIVITY_COMMENTED',
+            actorId,
+            resourceType: 'ACTIVITY',
+            resourceId: activityId,
+            title: 'New comment',
+            message: `A friend commented on ${subject}`,
+            eventId,
+            deliveryKey: `${eventId}:${ownerId}`,
+            createdAt,
+          },
+        });
+      });
+    } catch (error) {
+      if (isDeliveryKeyConflict(error)) {
+        return;
+      }
+      throw error;
+    }
   }
 
   private async insertIdempotent(input: {
@@ -390,6 +564,25 @@ function buildActivityNotification(
   }
 }
 
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+function activitySubject(activityType: unknown): string {
+  switch (activityType) {
+    case 'REVIEW_PUBLISHED':
+      return 'your review';
+    case 'BOOK_COMPLETED':
+      return 'your finished book';
+    case 'READING_STARTED':
+      return 'the book you started';
+    case 'READING_PROGRESS_UPDATED':
+      return 'your reading progress';
+    default:
+      return 'your activity';
+  }
+}
+
 function parseOccurredAt(value: string): Date {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -398,6 +591,14 @@ function parseOccurredAt(value: string): Date {
   return date;
 }
 
+const DELIVERY_KEY_NAMES = ['delivery_key', 'notifications_delivery_key_key'];
+
+/**
+ * True only for a unique violation on `delivery_key`. Reads both the legacy
+ * `meta.target` and the Prisma 7 `pg` driver adapter shape
+ * (`meta.driverAdapterError.cause.constraint` with `index` or `fields`).
+ * Without an identifiable target, do not assume delivery_key — propagate.
+ */
 function isDeliveryKeyConflict(error: unknown): boolean {
   if (
     !(error instanceof Prisma.PrismaClientKnownRequestError) ||
@@ -405,16 +606,40 @@ function isDeliveryKeyConflict(error: unknown): boolean {
   ) {
     return false;
   }
-  const target = error.meta?.target;
+  const meta = (error.meta ?? {}) as Record<string, unknown>;
+  const names: string[] = [];
+  const target = meta.target;
   if (Array.isArray(target)) {
-    return (
-      target.includes('delivery_key') ||
-      target.includes('notifications_delivery_key_key')
-    );
+    names.push(...target.filter((t): t is string => typeof t === 'string'));
+  } else if (typeof target === 'string') {
+    names.push(target);
   }
-  if (typeof target === 'string') {
-    return target.includes('delivery_key');
+  const constraint = adapterConstraint(meta.driverAdapterError);
+  const index = constraint?.index;
+  const fields = constraint?.fields;
+  if (typeof index === 'string') {
+    names.push(index);
   }
-  // Without an identifiable target, do not assume delivery_key — propagate.
-  return false;
+  if (Array.isArray(fields)) {
+    names.push(...fields.filter((f): f is string => typeof f === 'string'));
+  }
+  return names.some((name) =>
+    DELIVERY_KEY_NAMES.some((key) => name.replaceAll('"', '').includes(key)),
+  );
+}
+
+function adapterConstraint(
+  adapterError: unknown,
+): { index?: unknown; fields?: unknown } | null {
+  const cause =
+    typeof adapterError === 'object' && adapterError !== null
+      ? (adapterError as { cause?: unknown }).cause
+      : undefined;
+  const constraint =
+    typeof cause === 'object' && cause !== null
+      ? (cause as { constraint?: unknown }).constraint
+      : undefined;
+  return typeof constraint === 'object' && constraint !== null
+    ? (constraint as { index?: unknown; fields?: unknown })
+    : null;
 }

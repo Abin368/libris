@@ -3,11 +3,38 @@ import { describe, expect, it } from 'vitest';
 import {
   activityActionLabel,
   activityMetadataLine,
+  activityProgress,
   actorInitials,
   describeActivity,
   displayActorName,
+  engagementErrorMessage,
+  formatCommentCount,
+  formatLikeCount,
+  parseActivityIdParam,
   type ActivityItem,
 } from '@/lib/social';
+
+describe('parseActivityIdParam', () => {
+  const id = '0192f5a0-0000-7000-8000-0000000000a1';
+
+  it('accepts a plain or percent-encoded UUID', () => {
+    expect(parseActivityIdParam(id)).toBe(id);
+    expect(parseActivityIdParam(encodeURIComponent(id))).toBe(id);
+  });
+
+  it.each([
+    ['malformed encoding', '%E0%A4%A'],
+    ['lone percent', '%'],
+    ['non-UUID', 'abc'],
+    ['path traversal', '..%2F..%2Fadmin'],
+    ['empty', ''],
+    ['missing', undefined],
+    ['array', [id, id]],
+  ])('returns null for %s without throwing', (_label, raw) => {
+    expect(() => parseActivityIdParam(raw)).not.toThrow();
+    expect(parseActivityIdParam(raw)).toBeNull();
+  });
+});
 
 const baseItem = (
   overrides: Partial<ActivityItem> = {},
@@ -50,6 +77,35 @@ describe('social copy helpers', () => {
         }),
       ),
     ).toBe('4 out of 5 stars');
+  });
+
+  it('derives bounded progress only for progress activities', () => {
+    expect(activityProgress(baseItem())).toEqual({
+      currentPage: 50,
+      totalPages: 100,
+      percent: 50,
+    });
+    expect(
+      activityProgress(
+        baseItem({ metadata: { currentPage: 140, totalPagesSnapshot: 100 } }),
+      )?.percent,
+    ).toBe(100);
+    expect(
+      activityProgress(baseItem({ metadata: { currentPage: 12 } })),
+    ).toEqual({ currentPage: 12, totalPages: null, percent: null });
+    expect(activityProgress(baseItem({ metadata: {} }))).toBeNull();
+    expect(
+      activityProgress(baseItem({ activityType: 'BOOK_COMPLETED' })),
+    ).toBeNull();
+  });
+
+  it('formats engagement counts and errors', () => {
+    expect(formatLikeCount(1)).toBe('1 like');
+    expect(formatLikeCount(3)).toBe('3 likes');
+    expect(formatCommentCount(0)).toBe('0 comments');
+    expect(engagementErrorMessage(404)).toMatch(/no longer available/);
+    expect(engagementErrorMessage(503)).toMatch(/not available yet/);
+    expect(engagementErrorMessage(undefined)).toMatch(/went wrong/);
   });
 
   it('describes an activity with book title', () => {

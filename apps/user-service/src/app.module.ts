@@ -7,6 +7,7 @@ import { envValidationSchema } from './config/env.validation.js';
 import { HealthController } from './health/health.controller.js';
 import { OutboxPublisherModule } from './outbox/outbox-publisher.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { BlockProjectionConsumerModule } from './messaging/block-projection-consumer.module.js';
 import { RegistrationConsumerModule } from './messaging/registration-consumer.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
 
@@ -24,6 +25,8 @@ import { ProfilesModule } from './profiles/profiles.module.js';
     OutboxPublisherModule,
     // Starts itself only when PROFILE_PROVISIONING_CONSUMER_ENABLED=true.
     RegistrationConsumerModule,
+    // Starts itself only when BLOCK_PROJECTION_CONSUMER_ENABLED=true.
+    BlockProjectionConsumerModule,
   ],
   controllers: [HealthController],
   providers: [

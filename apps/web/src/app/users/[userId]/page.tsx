@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 
+import { ProfileFriendshipActions } from '@/components/friends/profile-friendship-actions';
 import { ActivityCard } from '@/components/social/activity-card';
 import { FollowButton } from '@/components/social/follow-button';
 import { SiteHeader } from '@/components/site-header';
@@ -15,6 +16,7 @@ import {
   useUserActivities,
   useUserProfile,
 } from '@/hooks/use-social';
+import { formatLibrisId, isNotFoundError } from '@/lib/friends';
 import {
   actorInitials,
   displayActorName,
@@ -24,22 +26,44 @@ import { useAuthStore } from '@/stores/auth-store';
 
 const ACTIVITY_PAGE = 8;
 
+function retryUnlessNotFound(failureCount: number, error: unknown): boolean {
+  return !isNotFoundError(error) && failureCount < 1;
+}
+
 export default function UserProfilePage() {
   const params = useParams<{ userId: string }>();
   const userId = decodeURIComponent(params.userId);
   const selfId = useAuthStore((state) => state.userId);
   const isSelf = selfId === userId;
 
-  const profileQuery = useUserProfile(userId);
+  const profileQuery = useUserProfile(userId, { retry: retryUnlessNotFound });
+  // Social content is only requested once the profile is visible, so a
+  // blocked or missing reader never triggers activity / follower lookups.
+  const profileVisible = profileQuery.isSuccess;
   const myCountsQuery = useMyFollowCounts({ enabled: isSelf });
-  const followersQuery = useFollowers(userId, { limit: 1, offset: 0 });
-  const followingQuery = useFollowing(userId, { limit: 1, offset: 0 });
+  const followersQuery = useFollowers(
+    userId,
+    { limit: 1, offset: 0 },
+    { enabled: profileVisible, retry: retryUnlessNotFound },
+  );
+  const followingQuery = useFollowing(
+    userId,
+    { limit: 1, offset: 0 },
+    { enabled: profileVisible, retry: retryUnlessNotFound },
+  );
   const [activityOffset, setActivityOffset] = useState(0);
   const activityParams = useMemo(
     () => ({ limit: ACTIVITY_PAGE, offset: activityOffset }),
     [activityOffset],
   );
-  const activitiesQuery = useUserActivities(userId, activityParams);
+  const activitiesQuery = useUserActivities(userId, activityParams, {
+    enabled: profileVisible,
+    retry: retryUnlessNotFound,
+  });
+  const unavailable =
+    isNotFoundError(profileQuery.error) ||
+    isNotFoundError(activitiesQuery.error) ||
+    isNotFoundError(followersQuery.error);
   const [activityItems, setActivityItems] = useState<ActivityItem[]>([]);
 
   useEffect(() => {
@@ -63,8 +87,41 @@ export default function UserProfilePage() {
     ? (myCountsQuery.data?.following ?? followingQuery.data?.total)
     : followingQuery.data?.total;
 
-  const profile = profileQuery.data;
+  const profile = unavailable ? undefined : profileQuery.data;
   const displayName = displayActorName(profile?.displayName);
+  const librisId = formatLibrisId(profile?.librisId);
+
+  if (unavailable) {
+    return (
+      <main className="page-shell-wide">
+        <SiteHeader />
+        <section className="w-full max-w-3xl">
+          <div className="surface-panel space-y-3" role="status">
+            <h1 className="font-display text-2xl text-ink">
+              Profile unavailable
+            </h1>
+            <p className="text-sm text-secondary">
+              This reader doesn’t exist or isn’t visible to you.
+            </p>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <Link
+                href="/friends?tab=find"
+                className="text-accent underline-offset-4 hover:underline"
+              >
+                Find readers
+              </Link>
+              <Link
+                href="/friends?tab=blocked"
+                className="text-secondary underline-offset-4 hover:text-ink hover:underline"
+              >
+                Manage blocked readers
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="page-shell-wide">
@@ -111,17 +168,24 @@ export default function UserProfilePage() {
             <div className="min-w-0 flex-1 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="font-display text-3xl text-ink">{displayName}</h1>
-                <FollowButton userId={userId} />
+                <div className="flex flex-wrap items-start gap-2">
+                  <FollowButton userId={userId} />
+                  <ProfileFriendshipActions
+                    userId={userId}
+                    librisId={librisId}
+                    displayName={profile.displayName}
+                  />
+                </div>
               </div>
               {profile.bio ? (
                 <p className="max-w-xl text-sm leading-relaxed text-ink/75">
                   {profile.bio}
                 </p>
               ) : null}
-              {isSelf && profile.librisId ? (
+              {librisId ? (
                 <p className="text-sm text-ink/55">
                   Libris ID{' '}
-                  <span className="font-mono text-ink/80">{profile.librisId}</span>
+                  <span className="font-mono text-ink/80">{librisId}</span>
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-4 text-sm">

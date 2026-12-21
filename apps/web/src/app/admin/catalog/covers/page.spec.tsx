@@ -140,6 +140,24 @@ describe('AdminCatalogCoversPage', () => {
     expect(screen.queryByText('Loading reports…')).toBeNull();
   });
 
+  it('shows an empty state when there are no reports', async () => {
+    apiMocks.listAdminCoverReports.mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 30,
+      offset: 0,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('No cover reports match these filters.'),
+      ).toBeTruthy();
+    });
+    expect(screen.queryByText('Loading reports…')).toBeNull();
+  });
+
   it('shows an error state when the API fails', async () => {
     apiMocks.listAdminCoverReports.mockRejectedValue(
       new ApiError(500, 'Upstream catalog unavailable', null),

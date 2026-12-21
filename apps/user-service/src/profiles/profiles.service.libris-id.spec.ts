@@ -76,6 +76,11 @@ describe('ProfilesService Libris ID immutability', () => {
       { $transaction } as unknown as PrismaService,
       new OutboxWriterService(),
       allocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const profile = await service.update(USER_ID, { displayName: 'New' });
@@ -100,6 +105,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const profile = await service.getById(USER_ID);
@@ -129,6 +139,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const profile = await service.getById(USER_ID);
@@ -172,6 +187,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const profile = await service.getById(USER_ID);
@@ -245,6 +265,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const profile = await service.getById(USER_ID);
@@ -266,6 +291,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     await expect(service.getById(USER_ID)).rejects.toBeInstanceOf(
@@ -293,6 +323,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     await expect(service.getById(USER_ID)).rejects.toBeInstanceOf(
@@ -379,6 +414,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const [first, second] = await Promise.all([
@@ -425,6 +465,11 @@ describe('ProfilesService ensureLibrisIdOnReadIfMissing concurrency', () => {
       } as unknown as PrismaService,
       new OutboxWriterService(),
       { allocateForInsert } as unknown as LibrisIdAllocator,
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
     const profile = await service.getById(USER_ID);

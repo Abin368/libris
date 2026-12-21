@@ -24,6 +24,7 @@ describe('FollowService', () => {
       findMany: ReturnType<typeof vi.fn>;
     };
     $transaction: ReturnType<typeof vi.fn>;
+    $executeRaw: ReturnType<typeof vi.fn>;
   };
   let users: { getProfile: ReturnType<typeof vi.fn> };
   let outbox: { enqueue: ReturnType<typeof vi.fn> };
@@ -42,13 +43,20 @@ describe('FollowService', () => {
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn(prisma),
       ),
+      $executeRaw: vi.fn().mockResolvedValue(1),
     };
     users = { getProfile: vi.fn() };
     outbox = { enqueue: vi.fn().mockResolvedValue({ id: 'evt' }) };
+    const blocks = {
+      isHiddenPair: vi.fn().mockResolvedValue(false),
+      hiddenPeerIds: vi.fn().mockResolvedValue([]),
+      hiddenIdsAmong: vi.fn().mockResolvedValue(new Set()),
+    };
     service = new FollowService(
       prisma as unknown as PrismaService,
       users as unknown as UserServiceClient,
       outbox as unknown as OutboxWriterService,
+      blocks as never,
     );
   });
 
@@ -97,6 +105,30 @@ describe('FollowService', () => {
         aggregateId: 'follow-1',
       }),
     );
+  });
+
+  it('maps a blocked pair to 404 without creating a follow', async () => {
+    users.getProfile.mockResolvedValue({
+      id: followingId,
+      displayName: 'A',
+      avatarUrl: null,
+    });
+    const blocks = {
+      isHiddenPair: vi.fn().mockResolvedValue(true),
+      hiddenPeerIds: vi.fn().mockResolvedValue([]),
+      hiddenIdsAmong: vi.fn().mockResolvedValue(new Set()),
+    };
+    service = new FollowService(
+      prisma as unknown as PrismaService,
+      users as unknown as UserServiceClient,
+      outbox as unknown as OutboxWriterService,
+      blocks as never,
+    );
+
+    await expect(
+      service.follow(followerId, followingId, auth),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.follow.create).not.toHaveBeenCalled();
   });
 
   it('maps missing profile to 404', async () => {

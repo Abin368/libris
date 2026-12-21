@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import { generateLibrisIdSuffix } from './../src/profiles/libris-id.js';
 
 // Requires the local PostgreSQL container and the init_user_schema migration.
 // Rows created here use random UUIDs and are deleted by ID afterwards; nothing
@@ -11,11 +12,21 @@ describe('PrismaService (e2e)', () => {
   let moduleRef: TestingModule;
   let prisma: PrismaService;
   const createdIds: string[] = [];
+  const usedLibrisIds = new Set<string>();
 
   const newId = () => {
     const id = randomUUID();
     createdIds.push(id);
     return id;
+  };
+
+  const newLibrisId = () => {
+    let suffix = generateLibrisIdSuffix();
+    while (usedLibrisIds.has(suffix)) {
+      suffix = generateLibrisIdSuffix();
+    }
+    usedLibrisIds.add(suffix);
+    return suffix;
   };
 
   beforeAll(async () => {
@@ -45,11 +56,13 @@ describe('PrismaService (e2e)', () => {
 
   it('stores a profile keyed by the externally supplied user ID', async () => {
     const id = newId();
+    const librisId = newLibrisId();
 
-    const created = await prisma.userProfile.create({ data: { id } });
+    const created = await prisma.userProfile.create({ data: { id, librisId } });
 
     expect(created).toMatchObject({
       id,
+      librisId,
       displayName: null,
       bio: null,
       avatarUrl: null,
@@ -61,35 +74,49 @@ describe('PrismaService (e2e)', () => {
 
   it('rejects a second profile for the same user ID', async () => {
     const id = newId();
-    await prisma.userProfile.create({ data: { id } });
+    await prisma.userProfile.create({ data: { id, librisId: newLibrisId() } });
 
-    await expect(prisma.userProfile.create({ data: { id } })).rejects.toThrow();
+    await expect(
+      prisma.userProfile.create({ data: { id, librisId: newLibrisId() } }),
+    ).rejects.toThrow();
   });
 
   it('rejects a blank displayName and over-long values', async () => {
     await expect(
-      prisma.userProfile.create({ data: { id: newId(), displayName: '   ' } }),
-    ).rejects.toThrow();
-    await expect(
       prisma.userProfile.create({
-        data: { id: newId(), displayName: 'a'.repeat(101) },
+        data: { id: newId(), librisId: newLibrisId(), displayName: '   ' },
       }),
     ).rejects.toThrow();
     await expect(
       prisma.userProfile.create({
-        data: { id: newId(), bio: 'a'.repeat(501) },
+        data: {
+          id: newId(),
+          librisId: newLibrisId(),
+          displayName: 'a'.repeat(101),
+        },
       }),
     ).rejects.toThrow();
     await expect(
       prisma.userProfile.create({
-        data: { id: newId(), avatarUrl: 'a'.repeat(2049) },
+        data: { id: newId(), librisId: newLibrisId(), bio: 'a'.repeat(501) },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.userProfile.create({
+        data: {
+          id: newId(),
+          librisId: newLibrisId(),
+          avatarUrl: 'a'.repeat(2049),
+        },
       }),
     ).rejects.toThrow();
   });
 
   it('updates updatedAt on change', async () => {
     const id = newId();
-    const created = await prisma.userProfile.create({ data: { id } });
+    const created = await prisma.userProfile.create({
+      data: { id, librisId: newLibrisId() },
+    });
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     const updated = await prisma.userProfile.update({

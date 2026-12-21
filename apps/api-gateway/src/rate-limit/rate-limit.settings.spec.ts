@@ -24,6 +24,14 @@ describe('RateLimitSettings', () => {
       AUTH_RATE_LIMIT_ADMIN_CREATE_WINDOW_MS: 900_000,
       USER_RATE_LIMIT_PROFILE_LOOKUP_LIMIT: 60,
       USER_RATE_LIMIT_PROFILE_LOOKUP_WINDOW_MS: 60_000,
+      SOCIAL_RATE_LIMIT_DISCOVERY_LIMIT: 60,
+      SOCIAL_RATE_LIMIT_DISCOVERY_WINDOW_MS: 60_000,
+      SOCIAL_RATE_LIMIT_FRIEND_REQUEST_LIMIT: 30,
+      SOCIAL_RATE_LIMIT_FRIEND_REQUEST_WINDOW_MS: 60_000,
+      SOCIAL_RATE_LIMIT_ENGAGEMENT_LIMIT: 120,
+      SOCIAL_RATE_LIMIT_ENGAGEMENT_WINDOW_MS: 60_000,
+      SOCIAL_RATE_LIMIT_ACTIVITY_READ_LIMIT: 120,
+      SOCIAL_RATE_LIMIT_ACTIVITY_READ_WINDOW_MS: 60_000,
       AUTH_RATE_LIMIT_STORE_FAILURE_MODE: 'closed',
       TRUSTED_PROXIES: '',
       ...overrides,
@@ -62,6 +70,22 @@ describe('RateLimitSettings', () => {
     });
     expect(policies.userProfileLookup).toEqual({
       limit: 60,
+      windowMs: 60_000,
+    });
+    expect(policies.socialDiscovery).toEqual({
+      limit: 60,
+      windowMs: 60_000,
+    });
+    expect(policies.socialFriendRequest).toEqual({
+      limit: 30,
+      windowMs: 60_000,
+    });
+    expect(policies.socialEngagement).toEqual({
+      limit: 120,
+      windowMs: 60_000,
+    });
+    expect(policies.socialActivityRead).toEqual({
+      limit: 120,
       windowMs: 60_000,
     });
   });

@@ -6,13 +6,23 @@ import {
   Get,
   Inject,
   Param,
+  Patch,
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 
+import { AuthRateLimitGuard } from '../rate-limit/auth-rate-limit.guard.js';
+import {
+  SocialActivityReadRateLimit,
+  SocialDiscoveryRateLimit,
+  SocialEngagementRateLimit,
+  SocialFriendRequestRateLimit,
+} from '../rate-limit/auth-rate-limit.decorator.js';
 import {
   type SocialServicePath,
+  type SocialUpstreamMethod,
   SocialProxyService,
 } from './social-proxy.service.js';
 
@@ -40,6 +50,7 @@ export interface SocialProxiedReply {
  * token itself.
  */
 @Controller('api/social')
+@UseGuards(AuthRateLimitGuard)
 export class SocialProxyController {
   constructor(
     @Inject(SocialProxyService)
@@ -123,7 +134,249 @@ export class SocialProxyController {
     return this.forward('GET', '/social/feed', req, reply);
   }
 
+  @Get('feed/friends')
+  friendFeed(
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward('GET', '/social/feed/friends', req, reply);
+  }
+
+  @Get('activities/:activityId')
+  activity(
+    @Param('activityId') activityId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'GET',
+      `/social/activities/${encodeURIComponent(activityId)}`,
+      req,
+      reply,
+    );
+  }
+
+  @Post('activities/:activityId/like')
+  @SocialEngagementRateLimit()
+  likeActivity(
+    @Param('activityId') activityId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'POST',
+      `/social/activities/${encodeURIComponent(activityId)}/like`,
+      req,
+      reply,
+    );
+  }
+
+  @Delete('activities/:activityId/like')
+  @SocialEngagementRateLimit()
+  unlikeActivity(
+    @Param('activityId') activityId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'DELETE',
+      `/social/activities/${encodeURIComponent(activityId)}/like`,
+      req,
+      reply,
+    );
+  }
+
+  @Get('activities/:activityId/comments')
+  activityComments(
+    @Param('activityId') activityId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'GET',
+      `/social/activities/${encodeURIComponent(activityId)}/comments`,
+      req,
+      reply,
+    );
+  }
+
+  @Post('activities/:activityId/comments')
+  @SocialEngagementRateLimit()
+  addActivityComment(
+    @Param('activityId') activityId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'POST',
+      `/social/activities/${encodeURIComponent(activityId)}/comments`,
+      req,
+      reply,
+    );
+  }
+
+  @Patch('activities/:activityId/comments/:commentId')
+  @SocialEngagementRateLimit()
+  editActivityComment(
+    @Param('activityId') activityId: string,
+    @Param('commentId') commentId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'PATCH',
+      `/social/activities/${encodeURIComponent(activityId)}/comments/${encodeURIComponent(commentId)}`,
+      req,
+      reply,
+    );
+  }
+
+  @Delete('activities/:activityId/comments/:commentId')
+  @SocialEngagementRateLimit()
+  deleteActivityComment(
+    @Param('activityId') activityId: string,
+    @Param('commentId') commentId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'DELETE',
+      `/social/activities/${encodeURIComponent(activityId)}/comments/${encodeURIComponent(commentId)}`,
+      req,
+      reply,
+    );
+  }
+
+  @Get('discovery/profiles')
+  @SocialDiscoveryRateLimit()
+  discovery(
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward('GET', '/social/discovery/profiles', req, reply);
+  }
+
+  @Post('friend-requests')
+  @SocialFriendRequestRateLimit()
+  sendFriendRequest(
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward('POST', '/social/friend-requests', req, reply);
+  }
+
+  @Get('friend-requests/incoming')
+  incomingFriendRequests(
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward('GET', '/social/friend-requests/incoming', req, reply);
+  }
+
+  @Get('friend-requests/outgoing')
+  outgoingFriendRequests(
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward('GET', '/social/friend-requests/outgoing', req, reply);
+  }
+
+  @Post('friend-requests/:requestId/accept')
+  acceptFriendRequest(
+    @Param('requestId') requestId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'POST',
+      `/social/friend-requests/${encodeURIComponent(requestId)}/accept`,
+      req,
+      reply,
+    );
+  }
+
+  @Post('friend-requests/:requestId/reject')
+  rejectFriendRequest(
+    @Param('requestId') requestId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'POST',
+      `/social/friend-requests/${encodeURIComponent(requestId)}/reject`,
+      req,
+      reply,
+    );
+  }
+
+  @Delete('friend-requests/:requestId')
+  cancelFriendRequest(
+    @Param('requestId') requestId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'DELETE',
+      `/social/friend-requests/${encodeURIComponent(requestId)}`,
+      req,
+      reply,
+    );
+  }
+
+  @Get('friends')
+  friends(@Req() req: SocialProxiedRequest, @Res() reply: SocialProxiedReply) {
+    return this.forward('GET', '/social/friends', req, reply);
+  }
+
+  @Delete('friends/:userId')
+  unfriend(
+    @Param('userId') userId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'DELETE',
+      `/social/friends/${encodeURIComponent(userId)}`,
+      req,
+      reply,
+    );
+  }
+
+  @Get('blocks')
+  blocks(@Req() req: SocialProxiedRequest, @Res() reply: SocialProxiedReply) {
+    return this.forward('GET', '/social/blocks', req, reply);
+  }
+
+  @Post('blocks/:userId')
+  block(
+    @Param('userId') userId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'POST',
+      `/social/blocks/${encodeURIComponent(userId)}`,
+      req,
+      reply,
+    );
+  }
+
+  @Delete('blocks/:userId')
+  unblock(
+    @Param('userId') userId: string,
+    @Req() req: SocialProxiedRequest,
+    @Res() reply: SocialProxiedReply,
+  ) {
+    return this.forward(
+      'DELETE',
+      `/social/blocks/${encodeURIComponent(userId)}`,
+      req,
+      reply,
+    );
+  }
+
   @Get('users/:userId/activities')
+  @SocialActivityReadRateLimit()
   userActivities(
     @Param('userId') userId: string,
     @Req() req: SocialProxiedRequest,
@@ -138,7 +391,7 @@ export class SocialProxyController {
   }
 
   private async forward(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: SocialUpstreamMethod,
     path: SocialServicePath,
     req: SocialProxiedRequest,
     reply: SocialProxiedReply,

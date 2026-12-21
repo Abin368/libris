@@ -11,6 +11,7 @@ import { AppModule } from './../src/app.module.js';
 import { OutboxWriterService } from './../src/outbox/outbox-writer.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 import type { UserProfileUpdatedV1Payload } from './../src/profiles/events/user-profile-updated.event.js';
+import { generateLibrisIdSuffix } from './../src/profiles/libris-id.js';
 import { e2eKeys } from './support/e2e-keys.js';
 import { generateTestKeyPair, signTestToken } from './support/jwt-test-keys.js';
 
@@ -28,8 +29,16 @@ describe('Profiles (e2e)', () => {
     'createdAt',
     'displayName',
     'id',
+    'librisId',
     'preferredGenres',
     'updatedAt',
+  ];
+  const PUBLIC_PROFILE_KEYS = [
+    'avatarUrl',
+    'bio',
+    'displayName',
+    'id',
+    'librisId',
   ];
 
   let app: NestFastifyApplication;
@@ -166,7 +175,12 @@ describe('Profiles (e2e)', () => {
     it('returns an existing profile created outside the API', async () => {
       const userId = newUserId();
       await prisma.userProfile.create({
-        data: { id: userId, displayName: 'Preexisting', bio: 'Bio' },
+        data: {
+          id: userId,
+          librisId: generateLibrisIdSuffix(),
+          displayName: 'Preexisting',
+          bio: 'Bio',
+        },
       });
 
       const response = await getMe(userId);
@@ -231,7 +245,7 @@ describe('Profiles (e2e)', () => {
       const response = await getById(viewer, target);
 
       expect(response.status).toBe(200);
-      expect(Object.keys(response.body).sort()).toEqual(PROFILE_KEYS);
+      expect(Object.keys(response.body).sort()).toEqual(PUBLIC_PROFILE_KEYS);
       expect(response.body).toMatchObject({
         id: target,
         displayName: 'Public Reader',

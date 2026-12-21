@@ -30,6 +30,16 @@ export interface EnvironmentVariables {
   PROFILE_PROVISIONING_RECONNECT_MAX_DELAY_MS: number;
   PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS: number;
 
+  // Social UserBlocked / UserUnblocked block projection consumer
+  BLOCK_PROJECTION_CONSUMER_ENABLED: boolean;
+  BLOCK_PROJECTION_QUEUE: string;
+  BLOCK_PROJECTION_DLQ: string;
+  BLOCK_PROJECTION_PREFETCH: number;
+  BLOCK_PROJECTION_MAX_RETRIES: number;
+  BLOCK_PROJECTION_RECONNECT_BASE_DELAY_MS: number;
+  BLOCK_PROJECTION_RECONNECT_MAX_DELAY_MS: number;
+  BLOCK_PROJECTION_SHUTDOWN_TIMEOUT_MS: number;
+
   /** Required when outbox publisher or provisioning consumer is enabled. */
   RABBITMQ_URL?: string;
   RABBITMQ_EXCHANGE: string;
@@ -59,6 +69,13 @@ export const DEFAULT_PROFILE_PROVISIONING_MAX_RETRIES = 5;
 export const DEFAULT_PROFILE_PROVISIONING_RECONNECT_BASE_DELAY_MS = 1_000;
 export const DEFAULT_PROFILE_PROVISIONING_RECONNECT_MAX_DELAY_MS = 30_000;
 export const DEFAULT_PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS = 10_000;
+export const DEFAULT_BLOCK_PROJECTION_QUEUE = 'user-service.block-projection';
+export const DEFAULT_BLOCK_PROJECTION_DLQ = 'user-service.block-projection.dlq';
+export const DEFAULT_BLOCK_PROJECTION_PREFETCH = 10;
+export const DEFAULT_BLOCK_PROJECTION_MAX_RETRIES = 5;
+export const DEFAULT_BLOCK_PROJECTION_RECONNECT_BASE_DELAY_MS = 1_000;
+export const DEFAULT_BLOCK_PROJECTION_RECONNECT_MAX_DELAY_MS = 30_000;
+export const DEFAULT_BLOCK_PROJECTION_SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const REQUIRED_EC_CURVE = 'prime256v1';
 const PUBLIC_KEY_PEM_PATTERN =
@@ -189,6 +206,18 @@ const provisioningReconnectMaxNotBelowBase = (
   return value;
 };
 
+const blockProjectionReconnectMaxNotBelowBase = (
+  value: number,
+  helpers: Joi.CustomHelpers,
+) => {
+  const base = (helpers.state.ancestors[0] as Record<string, unknown>)
+    .BLOCK_PROJECTION_RECONNECT_BASE_DELAY_MS;
+  if (typeof base === 'number' && value < base) {
+    return helpers.error('blockProjection.reconnectMaxBelowBase');
+  }
+  return value;
+};
+
 /**
  * Normalizes a PEM key loaded from an environment variable, converting escaped
  * `\n` / `\r\n` sequences to real line breaks.
@@ -307,7 +336,50 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
     .max(60_000)
     .default(DEFAULT_PROFILE_PROVISIONING_SHUTDOWN_TIMEOUT_MS),
 
-  // Required when the outbox publisher or provisioning consumer is enabled.
+  BLOCK_PROJECTION_CONSUMER_ENABLED: Joi.boolean().default(false),
+  BLOCK_PROJECTION_QUEUE: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_BLOCK_PROJECTION_QUEUE),
+  BLOCK_PROJECTION_DLQ: Joi.string()
+    .trim()
+    .min(1)
+    .max(255)
+    .default(DEFAULT_BLOCK_PROJECTION_DLQ),
+  BLOCK_PROJECTION_PREFETCH: Joi.number()
+    .integer()
+    .min(1)
+    .max(100)
+    .default(DEFAULT_BLOCK_PROJECTION_PREFETCH),
+  BLOCK_PROJECTION_MAX_RETRIES: Joi.number()
+    .integer()
+    .min(0)
+    .max(100)
+    .default(DEFAULT_BLOCK_PROJECTION_MAX_RETRIES),
+  BLOCK_PROJECTION_RECONNECT_BASE_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(60_000)
+    .default(DEFAULT_BLOCK_PROJECTION_RECONNECT_BASE_DELAY_MS),
+  BLOCK_PROJECTION_RECONNECT_MAX_DELAY_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(300_000)
+    .default(DEFAULT_BLOCK_PROJECTION_RECONNECT_MAX_DELAY_MS)
+    .custom(blockProjectionReconnectMaxNotBelowBase)
+    .messages({
+      'blockProjection.reconnectMaxBelowBase':
+        '{{#label}} must be greater than or equal to BLOCK_PROJECTION_RECONNECT_BASE_DELAY_MS',
+    }),
+  BLOCK_PROJECTION_SHUTDOWN_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .max(60_000)
+    .default(DEFAULT_BLOCK_PROJECTION_SHUTDOWN_TIMEOUT_MS),
+
+  // Required when the outbox publisher, provisioning consumer, or block
+  // projection consumer is enabled.
   RABBITMQ_URL: Joi.string()
     .custom(amqpUrl)
     .when('OUTBOX_PUBLISHER_ENABLED', {
@@ -318,7 +390,12 @@ export const envValidationSchema = Joi.object<EnvironmentVariables, true>({
         is: true,
         // oxlint-disable-next-line unicorn/no-thenable
         then: Joi.required(),
-        otherwise: Joi.optional().allow(''),
+        otherwise: Joi.when('BLOCK_PROJECTION_CONSUMER_ENABLED', {
+          is: true,
+          // oxlint-disable-next-line unicorn/no-thenable
+          then: Joi.required(),
+          otherwise: Joi.optional().allow(''),
+        }),
       }),
     })
     .messages({

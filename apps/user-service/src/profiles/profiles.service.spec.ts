@@ -330,6 +330,11 @@ function createFakePrisma(
       prisma,
       new OutboxWriterService(),
       createMockAllocator(),
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
     );
 
   return {
@@ -370,6 +375,11 @@ describe('ProfilesService', () => {
         { userProfile: { findUnique } } as unknown as PrismaService,
         new OutboxWriterService(),
         createMockAllocator(),
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
       );
 
       const profile = await service.getById(USER_ID);
@@ -390,6 +400,25 @@ describe('ProfilesService', () => {
       });
     });
 
+    it('hides a blocked pair with 404', async () => {
+      const findUnique = vi.fn();
+      const service = new ProfilesService(
+        { userProfile: { findUnique } } as unknown as PrismaService,
+        new OutboxWriterService(),
+        createMockAllocator(),
+        {
+          isHiddenPair: async () => true,
+          hiddenIdsAmong: async () => new Set(),
+          hiddenPeerIds: async () => [],
+        } as never,
+      );
+
+      await expect(
+        service.getPublicById(USER_ID, OTHER_USER_ID),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(findUnique).not.toHaveBeenCalled();
+    });
+
     it('throws NotFoundException when missing and does not upsert', async () => {
       const findUnique = vi.fn().mockResolvedValue(null);
       const create = vi.fn();
@@ -397,12 +426,99 @@ describe('ProfilesService', () => {
         { userProfile: { findUnique, create } } as unknown as PrismaService,
         new OutboxWriterService(),
         createMockAllocator(),
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
       );
 
       await expect(service.getById(USER_ID)).rejects.toBeInstanceOf(
         NotFoundException,
       );
       expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('searchPublic', () => {
+    const other = existingRow({
+      id: OTHER_USER_ID,
+      displayName: 'Reader Two',
+      preferredGenres: ['fantasy'],
+    });
+
+    it('looks up an exact Libris ID and excludes self and blocked users', async () => {
+      const findUnique = vi.fn().mockResolvedValue({ ...other });
+      const service = new ProfilesService(
+        { userProfile: { findUnique } } as unknown as PrismaService,
+        new OutboxWriterService(),
+        createMockAllocator(),
+        {
+          isHiddenPair: async () => false,
+          hiddenIdsAmong: async () => new Set(),
+          hiddenPeerIds: async () => [],
+        } as never,
+      );
+
+      const result = await service.searchPublic(USER_ID, {
+        q: 'LB-01234567',
+        limit: 20,
+        offset: 0,
+      });
+      expect(findUnique).toHaveBeenCalledWith({
+        where: { librisId: '01234567' },
+        select: expect.objectContaining({ displayName: true }),
+      });
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]?.id).toBe(OTHER_USER_ID);
+    });
+
+    it('returns no Libris ID match when the target is the caller', async () => {
+      const findUnique = vi.fn().mockResolvedValue({ ...existingRow() });
+      const service = new ProfilesService(
+        { userProfile: { findUnique } } as unknown as PrismaService,
+        new OutboxWriterService(),
+        createMockAllocator(),
+        {
+          isHiddenPair: async () => false,
+          hiddenIdsAmong: async () => new Set(),
+          hiddenPeerIds: async () => [],
+        } as never,
+      );
+
+      const result = await service.searchPublic(USER_ID, {
+        q: '01234567',
+        limit: 20,
+        offset: 0,
+      });
+      expect(result.items).toEqual([]);
+      expect(result.total).toBe(0);
+    });
+
+    it('runs case-insensitive display-name prefix search', async () => {
+      const $queryRaw = vi
+        .fn()
+        .mockResolvedValueOnce([{ count: 1n }])
+        .mockResolvedValueOnce([{ ...other }]);
+      const service = new ProfilesService(
+        { $queryRaw } as unknown as PrismaService,
+        new OutboxWriterService(),
+        createMockAllocator(),
+        {
+          isHiddenPair: async () => false,
+          hiddenIdsAmong: async () => new Set(),
+          hiddenPeerIds: async () => [OTHER_USER_ID],
+        } as never,
+      );
+
+      const result = await service.searchPublic(USER_ID, {
+        q: 'Re',
+        limit: 20,
+        offset: 0,
+      });
+      expect($queryRaw).toHaveBeenCalledTimes(2);
+      expect(result.items[0]?.displayName).toBe('Reader Two');
+      expect(result.total).toBe(1);
     });
   });
 
@@ -414,6 +530,11 @@ describe('ProfilesService', () => {
         { userProfile: { findMany } } as unknown as PrismaService,
         new OutboxWriterService(),
         createMockAllocator(),
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
       );
 
       const missing = '0192f5a0-0000-7000-8000-000000000099';
@@ -526,6 +647,11 @@ describe('ProfilesService', () => {
         } as unknown as PrismaService,
         new OutboxWriterService(),
         createMockAllocator(),
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
       );
 
       const profile = await service.getOrCreate(USER_ID);
@@ -1004,6 +1130,11 @@ describe('ProfilesService', () => {
           } as unknown as PrismaService,
           new OutboxWriterService(),
           createMockAllocator(),
+      {
+        isHiddenPair: async () => false,
+        hiddenIdsAmong: async () => new Set(),
+        hiddenPeerIds: async () => [],
+      } as never,
         );
 
         const failure = await call(service).catch((error: unknown) => error);

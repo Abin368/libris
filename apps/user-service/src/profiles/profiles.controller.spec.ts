@@ -24,9 +24,10 @@ describe('ProfilesController', () => {
   let service: {
     getOrCreate: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
-    getById: ReturnType<typeof vi.fn>;
-    getByLibrisIdSuffix: ReturnType<typeof vi.fn>;
-    getManyByIds: ReturnType<typeof vi.fn>;
+    getPublicById: ReturnType<typeof vi.fn>;
+    getPublicByLibrisIdSuffix: ReturnType<typeof vi.fn>;
+    getManyByIdsForViewer: ReturnType<typeof vi.fn>;
+    searchPublic: ReturnType<typeof vi.fn>;
   };
   let controller: ProfilesController;
 
@@ -34,9 +35,15 @@ describe('ProfilesController', () => {
     service = {
       getOrCreate: vi.fn().mockResolvedValue(stored),
       update: vi.fn().mockResolvedValue(stored),
-      getById: vi.fn().mockResolvedValue(stored),
-      getByLibrisIdSuffix: vi.fn().mockResolvedValue(stored),
-      getManyByIds: vi.fn().mockResolvedValue([stored]),
+      getPublicById: vi.fn().mockResolvedValue(stored),
+      getPublicByLibrisIdSuffix: vi.fn().mockResolvedValue(stored),
+      getManyByIdsForViewer: vi.fn().mockResolvedValue([stored]),
+      searchPublic: vi.fn().mockResolvedValue({
+        items: [stored],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      }),
     };
     controller = new ProfilesController(service as unknown as ProfilesService);
   });
@@ -60,7 +67,7 @@ describe('ProfilesController', () => {
 
   describe('getById', () => {
     it('returns public profile without preferredGenres', async () => {
-      const body = await controller.getById(USER.id);
+      const body = await controller.getById(USER, USER.id);
 
       expect(body).toStrictEqual({
         id: USER.id,
@@ -75,17 +82,35 @@ describe('ProfilesController', () => {
 
   describe('getByLibrisId', () => {
     it('loads by normalised suffix', async () => {
-      await controller.getByLibrisId(LIBRIS_SUFFIX);
+      await controller.getByLibrisId(USER, LIBRIS_SUFFIX);
 
-      expect(service.getByLibrisIdSuffix).toHaveBeenCalledExactlyOnceWith(
+      expect(service.getPublicByLibrisIdSuffix).toHaveBeenCalledExactlyOnceWith(
+        USER.id,
         LIBRIS_SUFFIX,
       );
     });
   });
 
+  describe('search', () => {
+    it('returns public fields only', async () => {
+      const body = await controller.search(USER, {
+        q: 're',
+        limit: 20,
+        offset: 0,
+      });
+      expect(service.searchPublic).toHaveBeenCalledExactlyOnceWith(USER.id, {
+        q: 're',
+        limit: 20,
+        offset: 0,
+      });
+      expect(body.items[0]).not.toHaveProperty('preferredGenres');
+      expect(body.items[0].librisId).toBe(formatLibrisId(LIBRIS_SUFFIX));
+    });
+  });
+
   describe('batch', () => {
     it('returns public profiles only', async () => {
-      const body = await controller.batch({
+      const body = await controller.batch(USER, {
         ids: ['0192f5a0-0000-7000-8000-000000000002', USER.id],
       });
 
@@ -117,6 +142,7 @@ describe('ProfilesController', () => {
       'getById',
       'getByLibrisId',
       'batch',
+      'search',
     ] as const)('%s is private (no-store) and not public', (handler) => {
       expect(metadata('__headers__', handler)).toEqual([
         { name: 'Cache-Control', value: 'no-store' },

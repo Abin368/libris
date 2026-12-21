@@ -14,3 +14,5 @@ process.env.JWT_ACCESS_PUBLIC_KEY = toEnvValue(e2eKeys.publicKeyPem);
 // background polling or broker connection runs during these suites. Like the
 // key above, this overrides anything exported in the shell.
 process.env.OUTBOX_PUBLISHER_ENABLED = 'false';
+process.env.PROFILE_PROVISIONING_CONSUMER_ENABLED = 'false';
+process.env.BLOCK_PROJECTION_CONSUMER_ENABLED = 'false';

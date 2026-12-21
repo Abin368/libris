@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
@@ -33,6 +34,11 @@ import {
   type PublicProfileResponse,
   toPublicProfileResponse,
 } from './dto/public-profile-response.dto.js';
+import {
+  type SearchProfilesQuery,
+  type SearchProfilesResponse,
+  searchProfilesQuerySchema,
+} from './dto/search-profiles.dto.js';
 import {
   type UpdateProfileDto,
   updateProfileSchema,
@@ -72,27 +78,47 @@ export class ProfilesController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   async batch(
+    @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: batchProfilesSchema }) dto: BatchProfilesDto,
   ): Promise<{ items: PublicProfileResponse[] }> {
-    const records = await this.profiles.getManyByIds(dto.ids);
+    const records = await this.profiles.getManyByIdsForViewer(user.id, dto.ids);
     return { items: records.map(toPublicProfileResponse) };
+  }
+
+  @Get('search')
+  @Header('Cache-Control', 'no-store')
+  async search(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query({ schema: searchProfilesQuerySchema }) query: SearchProfilesQuery,
+  ): Promise<SearchProfilesResponse> {
+    const result = await this.profiles.searchPublic(user.id, query);
+    return {
+      items: result.items.map(toPublicProfileResponse),
+      total: result.total,
+      limit: result.limit,
+      offset: result.offset,
+    };
   }
 
   @Get('by-libris-id/:librisId')
   @Header('Cache-Control', 'no-store')
   async getByLibrisId(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('librisId', { schema: librisIdParamSchema }) suffix: LibrisIdParam,
   ): Promise<PublicProfileResponse> {
     return toPublicProfileResponse(
-      await this.profiles.getByLibrisIdSuffix(suffix),
+      await this.profiles.getPublicByLibrisIdSuffix(user.id, suffix),
     );
   }
 
   @Get(':userId')
   @Header('Cache-Control', 'no-store')
   async getById(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('userId', { schema: userIdParamSchema }) userId: UserIdParam,
   ): Promise<PublicProfileResponse> {
-    return toPublicProfileResponse(await this.profiles.getById(userId));
+    return toPublicProfileResponse(
+      await this.profiles.getPublicById(user.id, userId),
+    );
   }
 }

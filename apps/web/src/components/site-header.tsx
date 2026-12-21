@@ -9,6 +9,8 @@ import {
   Newspaper,
   SlidersHorizontal,
   Sparkles,
+  UserRound,
+  Users,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { href: '/recommendations', label: 'For You', icon: Sparkles },
   { href: '/feed', label: 'Feed', icon: Newspaper },
+  { href: '/friends', label: 'Friends', icon: Users },
   {
     href: '/notifications',
     label: 'Notifications',
@@ -32,6 +35,7 @@ const NAV_ITEMS: Array<{
     showUnreadBadge: true,
   },
   { href: '/library', label: 'My Library', icon: Library },
+  { href: '/profile', label: 'Profile', icon: UserRound },
   { href: '/onboarding/genres', label: 'Interests', icon: SlidersHorizontal },
 ];
 

@@ -15,7 +15,10 @@ import {
   toUserProfileUpdatedOutboxEvent,
 } from './events/user-profile-updated.event.js';
 import { preferredGenresEqual } from './genres.js';
+import { BlockProjectionService } from '../blocks/block-projection.service.js';
+import { parseLibrisIdInput } from './libris-id.js';
 import { LibrisIdAllocator } from './libris-id.allocator.js';
+import type { SearchProfilesQuery } from './dto/search-profiles.dto.js';
 
 /** A stored profile after Libris ID assignment (application layer). */
 export interface ProfileRecord {
@@ -94,6 +97,10 @@ export const isLibrisIdUniqueViolation = (error: unknown): boolean => {
   return false;
 };
 
+function escapeLikePrefix(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
 function toProfileRecord(row: StoredProfileRow): ProfileRecord {
   if (row.librisId === null) {
     throw new InternalServerErrorException('Profile is missing a Libris ID');
@@ -170,9 +177,21 @@ export class ProfilesService {
     private readonly outbox: OutboxWriterService,
     @Inject(LibrisIdAllocator)
     private readonly librisIds: LibrisIdAllocator,
+    @Inject(BlockProjectionService)
+    private readonly blocks: BlockProjectionService,
   ) {}
 
   async getById(userId: string): Promise<ProfileRecord> {
+    return this.getPublicById(userId, userId);
+  }
+
+  async getPublicById(
+    viewerId: string,
+    userId: string,
+  ): Promise<ProfileRecord> {
+    if (await this.blocks.isHiddenPair(viewerId, userId)) {
+      throw new NotFoundException('Profile not found');
+    }
     try {
       const row = await this.prisma.userProfile.findUnique({
         where: { id: userId },
@@ -192,6 +211,13 @@ export class ProfilesService {
   }
 
   async getByLibrisIdSuffix(suffix: string): Promise<ProfileRecord> {
+    return this.getPublicByLibrisIdSuffix(suffix, suffix);
+  }
+
+  async getPublicByLibrisIdSuffix(
+    viewerId: string,
+    suffix: string,
+  ): Promise<ProfileRecord> {
     try {
       const row = await this.prisma.userProfile.findUnique({
         where: { librisId: suffix },
@@ -201,7 +227,11 @@ export class ProfilesService {
         throw new NotFoundException('Profile not found');
       }
       const ensured = await this.ensureLibrisIdOnReadIfMissing(row);
-      return toProfileRecord(ensured);
+      const record = toProfileRecord(ensured);
+      if (await this.blocks.isHiddenPair(viewerId, record.id)) {
+        throw new NotFoundException('Profile not found');
+      }
+      return record;
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -211,12 +241,24 @@ export class ProfilesService {
   }
 
   async getManyByIds(ids: readonly string[]): Promise<ProfileRecord[]> {
+    return this.getManyByIdsForViewer('', ids);
+  }
+
+  async getManyByIdsForViewer(
+    viewerId: string,
+    ids: readonly string[],
+  ): Promise<ProfileRecord[]> {
     if (ids.length === 0) {
       return [];
     }
     try {
+      const hidden =
+        viewerId.length === 0
+          ? new Set<string>()
+          : await this.blocks.hiddenIdsAmong(viewerId, ids);
+      const visibleIds = ids.filter((id) => !hidden.has(id));
       const rows = await this.prisma.userProfile.findMany({
-        where: { id: { in: [...ids] } },
+        where: { id: { in: [...visibleIds] } },
         select: VERSIONED_PROFILE_SELECT,
       });
       const byId = new Map(rows.map((row) => [row.id, row]));
@@ -231,6 +273,92 @@ export class ProfilesService {
       return ensured;
     } catch (error) {
       this.fail('Loading the profile failed', error);
+    }
+  }
+
+  async searchPublic(
+    viewerId: string,
+    query: SearchProfilesQuery,
+  ): Promise<{
+    items: ProfileRecord[];
+    total: number;
+    limit: number;
+    offset: number;
+  }> {
+    try {
+      const hidden = await this.blocks.hiddenPeerIds(viewerId);
+      const excluded = [viewerId, ...hidden];
+      const librisSuffix = parseLibrisIdInput(query.q);
+
+      if (librisSuffix !== null) {
+        const row = await this.prisma.userProfile.findUnique({
+          where: { librisId: librisSuffix },
+          select: VERSIONED_PROFILE_SELECT,
+        });
+        if (
+          row === null ||
+          excluded.includes(row.id)
+        ) {
+          return {
+            items: [],
+            total: 0,
+            limit: query.limit,
+            offset: query.offset,
+          };
+        }
+        const ensured = await this.ensureLibrisIdOnReadIfMissing(row);
+        return {
+          items: [toProfileRecord(ensured)],
+          total: 1,
+          limit: query.limit,
+          offset: query.offset,
+        };
+      }
+
+      const likePrefix = `${escapeLikePrefix(query.q)}%`;
+      const excludedIds = Prisma.join(
+        excluded.map((id) => Prisma.sql`${id}::uuid`),
+      );
+      const countRows = await this.prisma.$queryRaw<Array<{ count: bigint }>>`
+        SELECT COUNT(*)::bigint AS count
+        FROM "user_profiles"
+        WHERE "id" NOT IN (${excludedIds})
+          AND "display_name" IS NOT NULL
+          AND lower("display_name") LIKE lower(${likePrefix}) ESCAPE '\\'
+      `;
+      const rows = await this.prisma.$queryRaw<StoredProfileRow[]>`
+        SELECT
+          "id",
+          "libris_id" AS "librisId",
+          "display_name" AS "displayName",
+          "bio",
+          "avatar_url" AS "avatarUrl",
+          "preferred_genres" AS "preferredGenres",
+          "profile_version" AS "profileVersion",
+          "created_at" AS "createdAt",
+          "updated_at" AS "updatedAt"
+        FROM "user_profiles"
+        WHERE "id" NOT IN (${excludedIds})
+          AND "display_name" IS NOT NULL
+          AND lower("display_name") LIKE lower(${likePrefix}) ESCAPE '\\'
+        ORDER BY "display_name" ASC, "id" ASC
+        OFFSET ${query.offset}::integer
+        LIMIT ${query.limit}::integer
+      `;
+
+      const items: ProfileRecord[] = [];
+      for (const row of rows) {
+        const ensured = await this.ensureLibrisIdOnReadIfMissing(row);
+        items.push(toProfileRecord(ensured));
+      }
+      return {
+        items,
+        total: Number(countRows[0]?.count ?? 0),
+        limit: query.limit,
+        offset: query.offset,
+      };
+    } catch (error) {
+      this.fail('Searching profiles failed', error);
     }
   }
 

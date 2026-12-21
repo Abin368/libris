@@ -93,6 +93,9 @@ describe('SiteHeader', () => {
       screen.getByRole('link', { name: 'Feed' }).getAttribute('data-tooltip'),
     ).toBe('Feed');
     expect(
+      screen.getByRole('link', { name: 'Friends' }).getAttribute('href'),
+    ).toBe('/friends');
+    expect(
       screen
         .getByRole('link', { name: 'Notifications' })
         .getAttribute('data-tooltip'),
@@ -102,6 +105,9 @@ describe('SiteHeader', () => {
         .getByRole('link', { name: 'My Library' })
         .getAttribute('data-tooltip'),
     ).toBe('My Library');
+    const profile = screen.getByRole('link', { name: 'Profile' });
+    expect(profile.getAttribute('href')).toBe('/profile');
+    expect(profile.getAttribute('data-tooltip')).toBe('Profile');
     expect(
       screen
         .getByRole('link', { name: 'Interests' })

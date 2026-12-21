@@ -21,6 +21,9 @@ apps/*/src/generated/
 
 # Logs
 *.log
+
+# Local environment manager state and logs (scripts/libris)
+.libris/
 npm-debug.log*
 pnpm-debug.log*
 

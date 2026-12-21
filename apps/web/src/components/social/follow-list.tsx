@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { ReaderAvatar } from '@/components/social/reader-avatar';
 import { useFollowers, useFollowing } from '@/hooks/use-social';
+import { isNotFoundError } from '@/lib/friends';
 import { displayActorName } from '@/lib/social';
 
 const PAGE_SIZE = 20;
@@ -38,7 +39,11 @@ export function FollowList({ userId, mode }: FollowListProps) {
         <p className="text-sm text-ink/60">Loading…</p>
       ) : null}
 
-      {query.isError ? (
+      {query.isError && isNotFoundError(query.error) ? (
+        <p className="text-sm text-ink/60">This profile isn’t available.</p>
+      ) : null}
+
+      {query.isError && !isNotFoundError(query.error) ? (
         <div className="space-y-2 text-sm text-ink/70">
           <p>Could not load this list.</p>
           <button

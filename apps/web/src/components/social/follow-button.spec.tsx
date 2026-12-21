@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const myFollowingMock = vi.fn();
-const authUserId = vi.fn<string | null, []>(() => 'me');
+const authUserId = vi.fn<() => string | null>(() => 'me');
 
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: (selector: (state: { userId: string | null }) => unknown) =>

@@ -9,6 +9,8 @@ import {
   TransientEventError,
   USER_FOLLOWED_ROUTING_KEY,
   USER_UNFOLLOWED_ROUTING_KEY,
+  FRIEND_REQUEST_SENT_ROUTING_KEY,
+  FRIEND_REQUEST_ACCEPTED_ROUTING_KEY,
 } from '../events/notification-events.js';
 import {
   ServiceAuthConfigurationError,
@@ -617,6 +619,102 @@ describe('NotificationDeliveryService', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('friend requests', () => {
+    const REQUEST = '0192f5a0-0000-7000-8000-000000000021';
+
+    it('notifies the recipient when a request is sent', async () => {
+      await service.handleDomainEvent(
+        FRIEND_REQUEST_SENT_ROUTING_KEY,
+        {
+          eventId: EVENT,
+          eventType: FRIEND_REQUEST_SENT_ROUTING_KEY,
+          eventVersion: 1,
+          occurredAt: '2026-03-26T12:00:00.000Z',
+          producer: 'social-service',
+          aggregateType: 'FriendRequest',
+          aggregateId: REQUEST,
+          userId: ACTOR,
+          requestId: REQUEST,
+          requesterId: ACTOR,
+          recipientId: FOLLOWER,
+        },
+        EVENT,
+      );
+
+      expect(prisma.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: 'FRIEND_REQUEST_SENT',
+            recipientId: FOLLOWER,
+            actorId: ACTOR,
+            deliveryKey: `${EVENT}:${FOLLOWER}`,
+          }),
+        }),
+      );
+    });
+
+    it('notifies the original requester when a request is accepted', async () => {
+      await service.handleDomainEvent(
+        FRIEND_REQUEST_ACCEPTED_ROUTING_KEY,
+        {
+          eventId: EVENT,
+          eventType: FRIEND_REQUEST_ACCEPTED_ROUTING_KEY,
+          eventVersion: 1,
+          occurredAt: '2026-03-26T12:00:00.000Z',
+          producer: 'social-service',
+          aggregateType: 'Friendship',
+          aggregateId: REQUEST,
+          userId: FOLLOWER,
+          requestId: REQUEST,
+          requesterId: ACTOR,
+          recipientId: FOLLOWER,
+        },
+        EVENT,
+      );
+
+      expect(prisma.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: 'FRIEND_REQUEST_ACCEPTED',
+            recipientId: ACTOR,
+            actorId: FOLLOWER,
+            deliveryKey: `${EVENT}:${ACTOR}`,
+          }),
+        }),
+      );
+    });
+
+    it('is idempotent on duplicate delivery keys', async () => {
+      const { Prisma } = await import('../generated/prisma/client.js');
+      prisma.notification.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { target: ['delivery_key'] },
+        }),
+      );
+      await expect(
+        service.handleDomainEvent(
+          FRIEND_REQUEST_SENT_ROUTING_KEY,
+          {
+            eventId: EVENT,
+            eventType: FRIEND_REQUEST_SENT_ROUTING_KEY,
+            eventVersion: 1,
+            occurredAt: '2026-03-26T12:00:00.000Z',
+            producer: 'social-service',
+            aggregateType: 'FriendRequest',
+            aggregateId: REQUEST,
+            userId: ACTOR,
+            requestId: REQUEST,
+            requesterId: ACTOR,
+            recipientId: FOLLOWER,
+          },
+          EVENT,
+        ),
+      ).resolves.toBeUndefined();
     });
   });
 });

@@ -11,6 +11,10 @@ export const AUTH_RATE_LIMIT_ROUTES = [
   'oauthStart',
   'adminCreate',
   'userProfileLookup',
+  'socialDiscovery',
+  'socialFriendRequest',
+  'socialEngagement',
+  'socialActivityRead',
 ] as const;
 export type AuthRateLimitRoute = (typeof AUTH_RATE_LIMIT_ROUTES)[number];
 export type RateLimitRoute = AuthRateLimitRoute | 'guestCatalog';
@@ -27,6 +31,20 @@ export const AuthRateLimit = (route: RateLimitRoute): MethodDecorator =>
 /** Rate limit for public user profile lookups through the gateway. */
 export const UserProfileRateLimit = (): MethodDecorator =>
   AuthRateLimit('userProfileLookup');
+
+export const SocialDiscoveryRateLimit = (): MethodDecorator =>
+  AuthRateLimit('socialDiscovery');
+
+export const SocialFriendRequestRateLimit = (): MethodDecorator =>
+  AuthRateLimit('socialFriendRequest');
+
+/** Activity like and comment writes. */
+export const SocialEngagementRateLimit = (): MethodDecorator =>
+  AuthRateLimit('socialEngagement');
+
+/** Public per-user activity list reads. */
+export const SocialActivityReadRateLimit = (): MethodDecorator =>
+  AuthRateLimit('socialActivityRead');
 
 export function getAuthRateLimitRoute(
   context: ExecutionContext,

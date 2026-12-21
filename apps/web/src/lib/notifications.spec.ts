@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   adminNotificationHref,
   notificationHref,
+  notificationLinkLabel,
   type NotificationItem,
 } from '@/lib/notifications';
 
@@ -56,6 +57,39 @@ describe('notificationHref', () => {
     ).toBeNull();
   });
 
+  it('links friend requests to the requests tab', () => {
+    expect(
+      notificationHref(
+        item({ type: 'FRIEND_REQUEST_SENT', title: 'Friend request' }),
+      ),
+    ).toBe('/friends?tab=requests');
+    expect(
+      notificationLinkLabel(item({ type: 'FRIEND_REQUEST_SENT' })),
+    ).toBe('Respond');
+  });
+
+  it('links accepted friend requests to the new friend profile', () => {
+    const accepted = item({ type: 'FRIEND_REQUEST_ACCEPTED' });
+    expect(notificationHref(accepted)).toBe(
+      '/users/22222222-2222-7222-8222-222222222222',
+    );
+    expect(notificationLinkLabel(accepted)).toBe('View');
+  });
+
+  it('links like and comment notifications to the activity page', () => {
+    for (const type of ['ACTIVITY_LIKED', 'ACTIVITY_COMMENTED'] as const) {
+      expect(
+        notificationHref(
+          item({
+            type,
+            resourceType: 'ACTIVITY',
+            resourceId: '66666666-6666-7666-8666-666666666666',
+          }),
+        ),
+      ).toBe('/activity/66666666-6666-7666-8666-666666666666');
+    }
+  });
+
   it('links cover-report notifications to the admin covers page', () => {
     expect(
       notificationHref(
@@ -86,5 +120,8 @@ describe('adminNotificationHref', () => {
 
   it('keeps non-admin social types inside the admin notifications page', () => {
     expect(adminNotificationHref(item())).toBe('/admin/notifications');
+    expect(adminNotificationHref(item({ type: 'FRIEND_REQUEST_SENT' }))).toBe(
+      '/admin/notifications',
+    );
   });
 });

@@ -18,6 +18,10 @@ enum NotificationType {
   BOOK_COMPLETED
   READING_STARTED
   COVER_ISSUE_REPORTED
+  FRIEND_REQUEST_SENT
+  FRIEND_REQUEST_ACCEPTED
+  ACTIVITY_LIKED
+  ACTIVITY_COMMENTED
 
   @@map("notification_type")
 }
@@ -28,6 +32,7 @@ enum NotificationResourceType {
   REVIEW
   LIBRARY_ENTRY
   COVER_REPORT
+  ACTIVITY
 
   @@map("notification_resource_type")
 }

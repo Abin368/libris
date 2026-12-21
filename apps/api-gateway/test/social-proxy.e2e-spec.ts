@@ -136,6 +136,197 @@ describe('Social proxy (e2e)', () => {
     expect(socialUpstream.requests.at(-1)?.url).toBe(
       `/social/users/${userId}/activities`,
     );
+
+    await http()
+      .get('/api/social/discovery/profiles')
+      .query({ q: 're', limit: 10 })
+      .set('Authorization', 'Bearer a.b.c')
+      .set('Cookie', 'refresh_token=secret')
+      .set('x-user-id', 'should-drop')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      '/social/discovery/profiles?q=re&limit=10',
+    );
+    expect(socialUpstream.requests.at(-1)?.headers.cookie).toBeUndefined();
+    expect(socialUpstream.requests.at(-1)?.headers['x-user-id']).toBeUndefined();
+
+    await http()
+      .post('/api/social/friend-requests')
+      .set('Authorization', 'Bearer a.b.c')
+      .send({ userId })
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe('/social/friend-requests');
+
+    await http()
+      .get('/api/social/friend-requests/incoming')
+      .query({ limit: 5 })
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      '/social/friend-requests/incoming?limit=5',
+    );
+
+    await http()
+      .post(`/api/social/friend-requests/${userId}/accept`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      `/social/friend-requests/${userId}/accept`,
+    );
+
+    await http()
+      .delete(`/api/social/friends/${userId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      `/social/friends/${userId}`,
+    );
+
+    await http()
+      .post(`/api/social/blocks/${userId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(`/social/blocks/${userId}`);
+
+    await http()
+      .get('/api/social/friend-requests/outgoing')
+      .query({ limit: 5 })
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      '/social/friend-requests/outgoing?limit=5',
+    );
+
+    await http()
+      .post(`/api/social/friend-requests/${userId}/reject`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      `/social/friend-requests/${userId}/reject`,
+    );
+
+    await http()
+      .delete(`/api/social/friend-requests/${userId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(
+      `/social/friend-requests/${userId}`,
+    );
+
+    await http()
+      .get('/api/social/friends')
+      .query({ limit: 5 })
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe('/social/friends?limit=5');
+
+    await http()
+      .get('/api/social/blocks')
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe('/social/blocks');
+
+    await http()
+      .delete(`/api/social/blocks/${userId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(socialUpstream.requests.at(-1)?.url).toBe(`/social/blocks/${userId}`);
+  });
+
+  it('forwards friend feed, activity detail, like and comment routes', async () => {
+    const activityId = '22222222-2222-7222-8222-222222222222';
+    const commentId = '33333333-3333-7333-8333-333333333333';
+    const last = () => socialUpstream.requests.at(-1)!;
+
+    await http()
+      .get('/api/social/feed/friends')
+      .query({ limit: 10, cursor: 'abc' })
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(last().url).toBe('/social/feed/friends?limit=10&cursor=abc');
+
+    await http()
+      .get(`/api/social/activities/${activityId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(last().url).toBe(`/social/activities/${activityId}`);
+
+    await http()
+      .post(`/api/social/activities/${activityId}/like`)
+      .set('Authorization', 'Bearer a.b.c')
+      .set('x-user-id', 'should-drop')
+      .expect(200);
+    expect(last()).toMatchObject({
+      method: 'POST',
+      url: `/social/activities/${activityId}/like`,
+    });
+    expect(last().headers['x-user-id']).toBeUndefined();
+    expect(last().headers.authorization).toBe('Bearer a.b.c');
+
+    await http()
+      .delete(`/api/social/activities/${activityId}/like`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(last()).toMatchObject({
+      method: 'DELETE',
+      url: `/social/activities/${activityId}/like`,
+    });
+
+    await http()
+      .get(`/api/social/activities/${activityId}/comments`)
+      .query({ limit: 5 })
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(last().url).toBe(`/social/activities/${activityId}/comments?limit=5`);
+
+    await http()
+      .post(`/api/social/activities/${activityId}/comments`)
+      .set('Authorization', 'Bearer a.b.c')
+      .send({ body: 'Lovely' })
+      .expect(200);
+    expect(last()).toMatchObject({
+      method: 'POST',
+      url: `/social/activities/${activityId}/comments`,
+      body: JSON.stringify({ body: 'Lovely' }),
+    });
+
+    await http()
+      .patch(`/api/social/activities/${activityId}/comments/${commentId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .send({ body: 'Edited' })
+      .expect(200);
+    expect(last()).toMatchObject({
+      method: 'PATCH',
+      url: `/social/activities/${activityId}/comments/${commentId}`,
+      body: JSON.stringify({ body: 'Edited' }),
+    });
+
+    await http()
+      .delete(`/api/social/activities/${activityId}/comments/${commentId}`)
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(200);
+    expect(last()).toMatchObject({
+      method: 'DELETE',
+      url: `/social/activities/${activityId}/comments/${commentId}`,
+    });
+  });
+
+  it('does not proxy unlisted activity sub-routes', async () => {
+    await http()
+      .get('/api/social/activities/abc/likes')
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(404);
+    await http()
+      .put('/api/social/activities/abc/like')
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(404);
+  });
+
+  it('does not proxy unknown social paths', async () => {
+    await http()
+      .get('/api/social/not-a-real-route')
+      .set('Authorization', 'Bearer a.b.c')
+      .expect(404);
   });
 
   it('maps upstream timeout to 504 and unreachable host to 502', async () => {

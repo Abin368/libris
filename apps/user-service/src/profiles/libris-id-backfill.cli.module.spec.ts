@@ -7,6 +7,7 @@ import { connect } from 'amqplib';
 import type { DynamicModule, Type } from '@nestjs/common';
 
 import { AppModule } from '../app.module.js';
+import { BlocksModule } from '../blocks/blocks.module.js';
 import { RegistrationConsumerModule } from '../messaging/registration-consumer.module.js';
 import { OutboxPublisherModule } from '../outbox/outbox-publisher.module.js';
 import { OutboxTransportModule } from '../outbox/outbox-transport.module.js';
@@ -75,6 +76,7 @@ describe('LibrisIdBackfillCliModule', () => {
     expect(imported.has(ConfigModule)).toBe(true);
     expect(imported.has(PrismaModule)).toBe(true);
     expect(imported.has(OutboxWriterModule)).toBe(true);
+    expect(imported.has(BlocksModule)).toBe(true);
     expect(imported.has(AppModule)).toBe(false);
     expect(imported.has(ProfilesModule)).toBe(false);
     expect(imported.has(RegistrationConsumerModule)).toBe(false);
@@ -107,6 +109,7 @@ describe('LibrisIdBackfillCliModule', () => {
         }),
         PrismaModule,
         OutboxWriterModule,
+        BlocksModule,
       ],
       providers: [LibrisIdAllocator, ProfilesService, LibrisIdBackfillService],
     })

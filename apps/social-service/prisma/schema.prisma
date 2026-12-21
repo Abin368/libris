@@ -22,6 +22,65 @@ enum ActivityType {
   @@map("activity_type")
 }
 
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+
+  @@map("friend_request_status")
+}
+
+/// Directed friend request. Historical rows are retained after reject/cancel.
+/// A partial unique index (migration SQL) allows only one PENDING request per
+/// directed pair. No cross-service FKs.
+model FriendRequest {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  requesterId String @map("requester_id") @db.Uuid
+  recipientId String @map("recipient_id") @db.Uuid
+  status      FriendRequestStatus @default(PENDING)
+
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  respondedAt DateTime? @map("responded_at") @db.Timestamptz(3)
+
+  @@index([recipientId, status, createdAt(sort: Desc)])
+  @@index([requesterId, status, createdAt(sort: Desc)])
+  @@index([requesterId, recipientId, status])
+  @@map("friend_requests")
+}
+
+/// Undirected mutual friendship. Canonical pair: userLowId < userHighId.
+model Friendship {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userLowId  String @map("user_low_id") @db.Uuid
+  userHighId String @map("user_high_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userLowId, userHighId])
+  @@index([userLowId])
+  @@index([userHighId])
+  @@map("friendships")
+}
+
+/// Directed block: blockerId blocked blockedId. Either direction hides the pair.
+model UserBlock {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  blockerId String @map("blocker_id") @db.Uuid
+  blockedId String @map("blocked_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
 /// Directed follow edge: followerId follows followingId. No cross-service FKs.
 model Follow {
   id String @id @default(uuid(7)) @db.Uuid
@@ -56,9 +115,46 @@ model Activity {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
 
+  likes    ActivityLike[]
+  comments ActivityComment[]
+
   @@index([actorId, occurredAt(sort: Desc), id(sort: Desc)])
   @@index([occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([actorId, bookId, activityType, occurredAt(sort: Desc)])
   @@map("activities")
+}
+
+/// One like per (activity, user). The FK stays inside social_db.
+model ActivityLike {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  activityId String   @map("activity_id") @db.Uuid
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  userId     String   @map("user_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([activityId, userId])
+  @@index([userId])
+  @@map("activity_likes")
+}
+
+/// The add_activity_engagement migration adds a CHECK on trimmed body length.
+model ActivityComment {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  activityId String   @map("activity_id") @db.Uuid
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  authorId   String   @map("author_id") @db.Uuid
+  body       String   @db.VarChar(1000)
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+
+  @@index([activityId, createdAt, id])
+  @@index([authorId, createdAt])
+  @@map("activity_comments")
 }
 
 enum OutboxEventStatus {

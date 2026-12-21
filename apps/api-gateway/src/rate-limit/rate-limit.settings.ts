@@ -96,6 +96,38 @@ export class RateLimitSettings {
           infer: true,
         }),
       },
+      socialDiscovery: {
+        limit: config.get('SOCIAL_RATE_LIMIT_DISCOVERY_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get('SOCIAL_RATE_LIMIT_DISCOVERY_WINDOW_MS', {
+          infer: true,
+        }),
+      },
+      socialFriendRequest: {
+        limit: config.get('SOCIAL_RATE_LIMIT_FRIEND_REQUEST_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get('SOCIAL_RATE_LIMIT_FRIEND_REQUEST_WINDOW_MS', {
+          infer: true,
+        }),
+      },
+      socialEngagement: {
+        limit: config.get('SOCIAL_RATE_LIMIT_ENGAGEMENT_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get('SOCIAL_RATE_LIMIT_ENGAGEMENT_WINDOW_MS', {
+          infer: true,
+        }),
+      },
+      socialActivityRead: {
+        limit: config.get('SOCIAL_RATE_LIMIT_ACTIVITY_READ_LIMIT', {
+          infer: true,
+        }),
+        windowMs: config.get('SOCIAL_RATE_LIMIT_ACTIVITY_READ_WINDOW_MS', {
+          infer: true,
+        }),
+      },
     };
     this.storeFailureMode = config.get('AUTH_RATE_LIMIT_STORE_FAILURE_MODE', {
       infer: true,

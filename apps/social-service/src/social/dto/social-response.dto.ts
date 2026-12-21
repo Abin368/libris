@@ -2,9 +2,11 @@ import type { CatalogBookDisplay } from '../../book-catalog/book-catalog.client.
 import type { ActivityType } from '../../generated/prisma/client.js';
 import type { PublicUserProfile } from '../../user-service/user-service.client.js';
 import type { ActivityMetadata } from '../../events/activity-events.js';
+import type { ActivityEngagementDto } from '../../engagement/dto/engagement.dto.js';
 
 export interface ActorDto {
   id: string;
+  librisId?: string | null;
   displayName: string;
   avatarUrl: string | null;
 }
@@ -19,6 +21,7 @@ export interface BookDto {
 export function toActorDto(profile: PublicUserProfile): ActorDto {
   return {
     id: profile.id,
+    librisId: profile.librisId ?? null,
     displayName: profile.displayName,
     avatarUrl: profile.avatarUrl,
   };
@@ -45,6 +48,11 @@ export interface ActivityItemDto {
   metadata: ActivityMetadata;
   reviewId: string | null;
   libraryEntryId: string | null;
+  /**
+   * `null` while likes and comments are disabled, and always `null` unless
+   * the viewer is the activity owner or an accepted friend.
+   */
+  engagement: ActivityEngagementDto | null;
 }
 
 export interface PaginatedActivitiesDto {
@@ -52,6 +60,11 @@ export interface PaginatedActivitiesDto {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface FriendFeedPageDto {
+  items: ActivityItemDto[];
+  nextCursor: string | null;
 }
 
 export interface FollowListItemDto {
